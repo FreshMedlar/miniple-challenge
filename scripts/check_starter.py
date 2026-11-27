@@ -71,7 +71,7 @@ def main():
             file.chmod(0o755)
         env = dict(os.environ)
         for key in ("PYTHON", "OUT_DIR", "DATA_DIR", "STAGE1_TOKENS", "DECAY_TOKENS",
-                    "MIX_START_TOKENS", "WARMUP_TOKENS", "GPU_ID"):
+                    "MIX_START_TOKENS", "WARMUP_TOKENS", "GPU_ID", "RESERVOIR"):
             env.pop(key, None)
         log = root / "calls.jsonl"
         gpu_log = root / "gpu_calls.log"

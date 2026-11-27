@@ -220,6 +220,12 @@ def parse_args():
     p.add_argument("--dtype", choices=["auto", "bf16", "fp16", "fp32"], default="auto")
 
     p.add_argument("--seed", type=int, default=1337)
+    p.add_argument(
+        "--reservoir", action="store_true",
+        help="Enable the frozen multi-timescale reservoir bank injected into the PLE path "
+             "(Track-A candidate; see proposals/2026-11-27-frozen-reservoir-ple-projection.md). "
+             "Off by default: the supplied baseline recipe is unchanged.",
+    )
     p.add_argument("--resume", type=Path, default=None)
     return p.parse_args()
 
@@ -513,7 +519,13 @@ def main():
         if cfg.vocab_size != vocab_size or cfg.max_seq_len != args.seq_len:
             raise ValueError("Resume vocabulary/context mismatch; keep data and --seq-len unchanged")
     else:
-        cfg = MiniPLEConfig(vocab_size=vocab_size, max_seq_len=args.seq_len)
+        cfg = MiniPLEConfig(
+            vocab_size=vocab_size, max_seq_len=args.seq_len, reservoir_enabled=args.reservoir
+        )
+    if cfg.reservoir_enabled != args.reservoir:
+        raise ValueError(
+            "Resume reservoir mismatch: keep --reservoir unchanged when resuming or branching"
+        )
     cfg.attn_backend = args.attn
     cfg.loss_backend = args.loss_backend
     cfg.gradient_checkpointing = args.grad_checkpointing
@@ -524,6 +536,21 @@ def main():
         f"trainable parameters: {raw_model.num_parameters():,} "
         f"({raw_model.num_parameters()/1e6:.3f}M)"
     )
+    if cfg.reservoir_enabled:
+        # The protocol counts every component: report the frozen bank separately.
+        frozen = raw_model.num_frozen_parameters()
+        print(
+            f"frozen reservoir parameters: {frozen:,} | "
+            f"total parameters: {raw_model.num_total_parameters():,} "
+            f"({raw_model.num_total_parameters()/1e6:.3f}M)"
+        )
+        print(
+            "reservoir timescales (steps): "
+            + ", ".join(
+                f"{1.0 / (leak * (1.0 - radius)):.0f}"
+                for leak, radius in zip(cfg.reservoir_leaks, cfg.reservoir_radii)
+            )
+        )
     print(f"position encoding: local=RoPE; global={'NoPE' if cfg.global_nope else 'RoPE'}")
     print(f"attention layout: {cfg.attention_pattern}")
     print(f"attention windows: local={cfg.local_window}; global/context={cfg.max_seq_len}")

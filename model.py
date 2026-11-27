@@ -15,6 +15,7 @@ from attention_sinks import (
     flash_attention_with_sink,
     sdpa_attention_with_sink,
 )
+from reservoir import FrozenReservoirBank
 
 try:
     from liger_kernel.transformers import LigerFusedLinearCrossEntropyLoss
@@ -45,6 +46,26 @@ class MiniPLEConfig:
 
     # Gemma-4-inspired per-layer token memory.
     ple_dim: int = 64
+
+    # Frozen multi-timescale reservoir bank over the token-id stream
+    # (Track-A candidate; see proposals/2026-11-27-frozen-reservoir-ple-projection.md).
+    # Disabled by default: the baseline architecture and its checkpoints are
+    # untouched unless a run opts in explicitly.
+    reservoir_enabled: bool = False
+    reservoir_input_dim: int = 64
+    reservoir_width: int = 160
+    reservoir_leaks: tuple[float, ...] = (1.0, 0.5, 0.25, 0.15)
+    reservoir_radii: tuple[float, ...] = (0.95, 0.967, 0.98, 0.987)
+    reservoir_input_gain: float = 0.5
+    reservoir_seed: int = 1337
+    # Bank construction variants (BalanceAccordance/attn_compare OAERC-skip ideas):
+    # orthogonal: Haar-orthogonal recurrent matrices scaled by rho (norm-preserving,
+    #   spectral radius exactly rho) instead of eigenvalue-rescaled Gaussians.
+    # log_leaks: per-neuron log-spaced leak rates across the whole ensemble
+    #   (min to max of reservoir_leaks), split contiguously per bank — a smooth
+    #   timescale ladder instead of one scalar leak per bank.
+    reservoir_orthogonal: bool = False
+    reservoir_log_leaks: bool = False
 
     dropout: float = 0.0
     rope_base: float = 10_000.0
@@ -98,6 +119,26 @@ class MiniPLEConfig:
             raise ValueError("attn_backend must be one of: auto, flash, sdpa")
         if self.loss_backend not in {"auto", "torch", "liger", "chunked"}:
             raise ValueError("loss_backend must be one of: auto, torch, liger, chunked")
+        if not isinstance(self.reservoir_enabled, bool):
+            raise ValueError("reservoir_enabled must be a boolean")
+        if not isinstance(self.reservoir_orthogonal, bool) or not isinstance(self.reservoir_log_leaks, bool):
+            raise ValueError("reservoir_orthogonal and reservoir_log_leaks must be booleans")
+        if self.reservoir_enabled:
+            # JSON round-trips (from_checkpoint) turn tuples into lists.
+            self.reservoir_leaks = tuple(float(x) for x in self.reservoir_leaks)
+            self.reservoir_radii = tuple(float(x) for x in self.reservoir_radii)
+            if self.reservoir_input_dim <= 0 or self.reservoir_width <= 0:
+                raise ValueError("reservoir_input_dim and reservoir_width must be positive")
+            if not self.reservoir_leaks or len(self.reservoir_leaks) != len(self.reservoir_radii):
+                raise ValueError("reservoir_leaks and reservoir_radii must be non-empty and equal length")
+            if any(not 0 < leak <= 1.0 for leak in self.reservoir_leaks):
+                raise ValueError("reservoir leaks must lie in (0, 1]")
+            if any(not 0.0 < radius < 1.0 for radius in self.reservoir_radii):
+                raise ValueError("reservoir radii must lie in (0, 1)")
+            if self.reservoir_input_gain <= 0:
+                raise ValueError("reservoir_input_gain must be positive")
+            if self.reservoir_seed < 0:
+                raise ValueError("reservoir_seed must be non-negative")
 
 
 class RotaryEmbedding(nn.Module):
@@ -299,6 +340,19 @@ class MiniPLE(nn.Module):
             cfg.d_model, cfg.n_layers * cfg.ple_dim, bias=False
         )
 
+        # Frozen multi-timescale reservoir bank + trainable projection into the
+        # existing per-layer PLE channel space. Zero-initializing the projection
+        # makes the enabled model functionally identical to the baseline at
+        # initialization; the bank itself never receives gradients.
+        self.reservoir_bank = FrozenReservoirBank(cfg) if cfg.reservoir_enabled else None
+        if self.reservoir_bank is not None:
+            self.reservoir_norm = nn.RMSNorm(
+                self.reservoir_bank.output_dim, eps=cfg.rms_eps
+            )
+            self.reservoir_proj = nn.Linear(
+                self.reservoir_bank.output_dim, cfg.n_layers * cfg.ple_dim, bias=False
+            )
+
         self.blocks = nn.ModuleList(
             [
                 MiniPLEBlock(cfg, is_local=(kind == "L"))
@@ -333,9 +387,25 @@ class MiniPLE(nn.Module):
         for block in self.blocks:
             nn.init.zeros_(block.attn.out_proj.weight)
             nn.init.zeros_(block.mlp.fc2.weight)
+        # The reservoir projection starts at zero so the candidate model begins
+        # training from exactly the baseline function.
+        if self.reservoir_bank is not None:
+            nn.init.zeros_(self.reservoir_proj.weight)
 
     def num_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    def num_total_parameters(self) -> int:
+        """All parameters, frozen included; the protocol counts every component."""
+        return sum(p.numel() for p in self.parameters())
+
+    def num_frozen_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters() if not p.requires_grad)
+
+    def reset_reservoir_carry(self, batch_size: int, device: torch.device) -> None:
+        """Start a generated sequence's reservoir state from h0 = 0."""
+        if self.reservoir_bank is not None:
+            self.reservoir_bank.reset_carry(batch_size, device)
 
     @staticmethod
     def _cast_embedding_activation(x: torch.Tensor) -> torch.Tensor:
@@ -349,7 +419,12 @@ class MiniPLE(nn.Module):
                 return x.to(dtype=target_dtype)
         return x
 
-    def _build_ple(self, input_ids: torch.Tensor, token_emb: torch.Tensor) -> torch.Tensor:
+    def _build_ple(
+        self,
+        input_ids: torch.Tensor,
+        token_emb: torch.Tensor,
+        use_carry: bool = False,
+    ) -> torch.Tensor:
         b, t = input_ids.shape
         static = self.ple_embedding(input_ids).to(dtype=token_emb.dtype).view(
             b, t, self.cfg.n_layers, self.cfg.ple_dim
@@ -357,7 +432,19 @@ class MiniPLE(nn.Module):
         contextual = self.ple_context_proj(self.ple_context_norm(token_emb)).view(
             b, t, self.cfg.n_layers, self.cfg.ple_dim
         )
-        return (static + contextual) * (1.0 / math.sqrt(2.0))
+        ple = static + contextual
+        if self.reservoir_bank is not None:
+            # A deterministic FP32 function of input_ids only; gradients flow to
+            # the projection, never into the bank. Cached decoding continues the
+            # carried state; every other window starts from h0 = 0.
+            carry = (
+                self.reservoir_bank.carry_for(b, input_ids.device)
+                if use_carry else None
+            )
+            states = self.reservoir_bank(input_ids, carry)
+            reservoir = self.reservoir_proj(self.reservoir_norm(states.to(token_emb.dtype)))
+            ple = ple + reservoir.view(b, t, self.cfg.n_layers, self.cfg.ple_dim)
+        return ple * (1.0 / math.sqrt(2.0))
 
     def _decoder(self, input_ids: torch.Tensor, kv_cache=None, cache_lengths=None) -> torch.Tensor:
         _, t = input_ids.shape
@@ -369,7 +456,9 @@ class MiniPLE(nn.Module):
         token_emb = self._cast_embedding_activation(self.token_embedding(input_ids))
         x = token_emb * math.sqrt(self.cfg.d_model)
         # Split once so backward assembles layer gradients together.
-        layer_ples = self._build_ple(input_ids, token_emb).unbind(dim=2)
+        layer_ples = self._build_ple(
+            input_ids, token_emb, use_carry=kv_cache is not None
+        ).unbind(dim=2)
         mask = self.local_mask[:t, :t]
 
         for index, (block, layer_ple) in enumerate(zip(self.blocks, layer_ples)):
@@ -529,3 +618,6 @@ if __name__ == "__main__":
     model = MiniPLE()
     print(f"trainable parameters: {model.num_parameters():,}")
     print(f"model size: {model.num_parameters() / 1e6:.3f}M")
+    if model.reservoir_bank is not None:
+        print(f"frozen parameters: {model.num_frozen_parameters():,}")
+        print(f"total parameters: {model.num_total_parameters():,}")
