@@ -14,3 +14,4 @@ __pycache__/
 *.part
 ~$*
 # Supplied small baseline figures and JSON records remain versioned.
+scaling/runs/smoke/

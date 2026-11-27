@@ -37,6 +37,20 @@ The SSH key on each machine must be added to the FreshMedlar account
 (`ssh -T git@github.com` to test). Never put tokens or private keys in
 code, logs, or reports.
 
+## Environment (both machines)
+
+- Python: use the shared virtualenv at `~/Projects/.venv` on **both the
+  desktop and the laptop** — `source ~/Projects/.venv/bin/activate`, or call
+  `~/Projects/.venv/bin/python` directly for one-off scripts and checkers.
+- GPU (desktop only): the GPU is only usable when the environment flags from
+  `~/.bashrc` are set (`HSA_OVERRIDE_GFX_VERSION=10.3.0`,
+  `ROCM_PATH=/opt/rocm`). Work from a login shell so `.bashrc` is sourced;
+  the flags sit above the interactive guard, so `bash -lc '...'` inherits
+  them too. Verify with `rocm-smi` and `torch.cuda.is_available()` before
+  any GPU run.
+- Laptop: no GPU work — run CPU checks, writing, and preparation there;
+  training runs happen on the desktop.
+
 ## What does NOT sync through Git
 
 `data/`, `runs/`, `checkpoints/`, and `*.pt` files are gitignored.
