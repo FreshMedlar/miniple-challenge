@@ -1,0 +1,46 @@
+/opt/amdgpu/share/libdrm/amdgpu.ids: No such file or directory
+/home/medlar/Projects/.venv/lib/python3.10/site-packages/torch/nn/modules/module.py:1357: UserWarning: expandable_segments not supported on this platform (Triggered internally at /pytorch/c10/hip/HIPAllocatorConfig.h:36.)
+  return t.to(
+[nano] 7,355,336 total params (7,211,976 trainable) | 152 steps x 163,840 tokens | AMD Radeon Graphics
+/home/medlar/Projects/.venv/lib/python3.10/site-packages/torch/nn/functional.py:2920: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /pytorch/aten/src/ATen/native/layer_norm.cpp:344.)
+  return torch.rms_norm(input, normalized_shape, weight, eps)
+step      6/152 | tokens     0.98M | loss 10.3866 | lr 6.00e-04 | grad 0.49 | 23,467 tok/s | peak 5.14 GiB
+step     12/152 | tokens     1.97M | loss 10.2498 | lr 6.00e-04 | grad 0.60 | 25,535 tok/s | peak 5.14 GiB
+  validation CE: 10.1489 | ppl 25563.00
+step     18/152 | tokens     2.95M | loss 10.0519 | lr 6.00e-04 | grad 0.86 | 24,883 tok/s | peak 5.14 GiB
+step     24/152 | tokens     3.93M | loss 9.8080 | lr 6.00e-04 | grad 0.99 | 25,504 tok/s | peak 5.14 GiB
+  validation CE: 9.5972 | ppl 14724.12
+step     30/152 | tokens     4.92M | loss 9.4695 | lr 6.00e-04 | grad 1.10 | 24,535 tok/s | peak 5.14 GiB
+step     36/152 | tokens     5.90M | loss 9.1262 | lr 6.00e-04 | grad 1.20 | 25,487 tok/s | peak 5.14 GiB
+  validation CE: 8.8917 | ppl 7271.21
+step     42/152 | tokens     6.88M | loss 8.7966 | lr 6.00e-04 | grad 1.14 | 24,873 tok/s | peak 5.14 GiB
+step     48/152 | tokens     7.86M | loss 8.4816 | lr 6.00e-04 | grad 1.07 | 25,502 tok/s | peak 5.14 GiB
+  validation CE: 8.2598 | ppl 3865.50
+step     54/152 | tokens     8.85M | loss 8.1854 | lr 6.00e-04 | grad 1.00 | 24,888 tok/s | peak 5.14 GiB
+step     60/152 | tokens     9.83M | loss 7.9292 | lr 6.00e-04 | grad 0.95 | 25,530 tok/s | peak 5.14 GiB
+  validation CE: 7.7690 | ppl 2366.06
+step     66/152 | tokens    10.81M | loss 7.7381 | lr 6.00e-04 | grad 0.92 | 24,910 tok/s | peak 5.14 GiB
+step     72/152 | tokens    11.80M | loss 7.5598 | lr 6.00e-04 | grad 0.85 | 25,541 tok/s | peak 5.14 GiB
+  validation CE: 7.4306 | ppl 1686.76
+step     78/152 | tokens    12.78M | loss 7.4396 | lr 6.00e-04 | grad 0.79 | 24,879 tok/s | peak 5.14 GiB
+step     84/152 | tokens    13.76M | loss 7.3848 | lr 6.00e-04 | grad 0.98 | 25,510 tok/s | peak 5.14 GiB
+  validation CE: 7.2131 | ppl 1357.14
+step     90/152 | tokens    14.75M | loss 7.2124 | lr 6.00e-04 | grad 0.67 | 24,843 tok/s | peak 5.14 GiB
+step     96/152 | tokens    15.73M | loss 7.1882 | lr 6.00e-04 | grad 0.69 | 25,496 tok/s | peak 5.14 GiB
+  validation CE: 7.0647 | ppl 1169.94
+step    102/152 | tokens    16.71M | loss 7.1248 | lr 6.00e-04 | grad 0.63 | 24,794 tok/s | peak 5.14 GiB
+step    108/152 | tokens    17.69M | loss 7.0606 | lr 5.87e-04 | grad 0.59 | 25,518 tok/s | peak 5.14 GiB
+  validation CE: 6.9489 | ppl 1042.00
+step    114/152 | tokens    18.68M | loss 6.9720 | lr 5.07e-04 | grad 0.72 | 24,942 tok/s | peak 5.14 GiB
+step    120/152 | tokens    19.66M | loss 6.9334 | lr 4.27e-04 | grad 0.62 | 25,579 tok/s | peak 5.14 GiB
+  validation CE: 6.8644 | ppl 957.59
+step    126/152 | tokens    20.64M | loss 6.9344 | lr 3.47e-04 | grad 0.62 | 24,892 tok/s | peak 5.14 GiB
+step    132/152 | tokens    21.63M | loss 6.8650 | lr 2.67e-04 | grad 0.68 | 25,545 tok/s | peak 5.14 GiB
+  validation CE: 6.8115 | ppl 908.21
+step    138/152 | tokens    22.61M | loss 6.8597 | lr 1.87e-04 | grad 0.44 | 24,872 tok/s | peak 5.14 GiB
+step    144/152 | tokens    23.59M | loss 6.8388 | lr 1.07e-04 | grad 0.52 | 25,514 tok/s | peak 5.14 GiB
+  validation CE: 6.7825 | ppl 882.29
+step    150/152 | tokens    24.58M | loss 6.8367 | lr 2.67e-05 | grad 0.45 | 24,889 tok/s | peak 5.14 GiB
+  validation CE: 6.7768 | ppl 877.30
+[nano] done: 24,903,680 tokens | steady 25,215 tok/s | final val CE 6.7768
+[W1127 19:11:04.711179831 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

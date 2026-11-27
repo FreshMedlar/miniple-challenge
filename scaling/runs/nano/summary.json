@@ -1,0 +1,120 @@
+{
+  "run": "nano",
+  "size": "nano",
+  "reservoir": true,
+  "seed": 1337,
+  "device": "cuda",
+  "gpu": "AMD Radeon Graphics",
+  "torch": "2.9.1+rocm6.4",
+  "dtype": "torch.bfloat16",
+  "tokens_per_step": 163840,
+  "total_steps": 152,
+  "warmup_steps": 4,
+  "stable_steps": 106,
+  "trainable_params": 7211976,
+  "frozen_params": 143360,
+  "total_params": 7355336,
+  "seq_len": 2048,
+  "micro_batch": 16,
+  "grad_accum": 5,
+  "planned_tokens": 24903680,
+  "model_config": {
+    "architecture_version": 2,
+    "vocab_size": 32768,
+    "max_seq_len": 2048,
+    "n_layers": 4,
+    "d_model": 128,
+    "d_ff": 640,
+    "n_heads": 2,
+    "n_kv_heads": 1,
+    "head_dim": 64,
+    "local_window": 256,
+    "attention_pattern": "GGLL",
+    "global_nope": true,
+    "ple_dim": 16,
+    "reservoir_enabled": true,
+    "reservoir_input_dim": 64,
+    "reservoir_width": 160,
+    "reservoir_leaks": [
+      1.0,
+      0.5,
+      0.25,
+      0.15
+    ],
+    "reservoir_radii": [
+      0.95,
+      0.967,
+      0.98,
+      0.987
+    ],
+    "reservoir_input_gain": 0.5,
+    "reservoir_seed": 1337,
+    "dropout": 0.0,
+    "rope_base": 10000.0,
+    "rms_eps": 1e-06,
+    "attn_backend": "auto",
+    "loss_backend": "auto",
+    "ce_chunk_size": 2048,
+    "gradient_checkpointing": false
+  },
+  "completed_tokens": 24903680,
+  "wall_seconds": 992.6145662950003,
+  "steady_tokens_per_second": 25214.96796264756,
+  "final_train_loss": 6.800740003585815,
+  "validation_curve": [
+    {
+      "tokens": 1966080,
+      "ce": 10.148901462554932
+    },
+    {
+      "tokens": 3932160,
+      "ce": 9.59724235534668
+    },
+    {
+      "tokens": 5898240,
+      "ce": 8.89167833328247
+    },
+    {
+      "tokens": 7864320,
+      "ce": 8.259845733642578
+    },
+    {
+      "tokens": 9830400,
+      "ce": 7.768982172012329
+    },
+    {
+      "tokens": 11796480,
+      "ce": 7.4305620193481445
+    },
+    {
+      "tokens": 13762560,
+      "ce": 7.213136672973633
+    },
+    {
+      "tokens": 15728640,
+      "ce": 7.064709186553955
+    },
+    {
+      "tokens": 17694720,
+      "ce": 6.948900938034058
+    },
+    {
+      "tokens": 19660800,
+      "ce": 6.864422798156738
+    },
+    {
+      "tokens": 21626880,
+      "ce": 6.811477184295654
+    },
+    {
+      "tokens": 23592960,
+      "ce": 6.782517433166504
+    },
+    {
+      "tokens": 24903680,
+      "ce": 6.776846408843994
+    }
+  ],
+  "final_validation_ce": 6.776846408843994,
+  "peak_vram_gib": 5.143411636352539
+}

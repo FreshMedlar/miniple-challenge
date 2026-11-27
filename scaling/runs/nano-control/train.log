@@ -1,0 +1,43 @@
+/opt/amdgpu/share/libdrm/amdgpu.ids: No such file or directory
+[nano-none] 7,170,376 total params (7,170,376 trainable) | 152 steps x 163,840 tokens | AMD Radeon Graphics
+/home/medlar/Projects/.venv/lib/python3.10/site-packages/torch/nn/functional.py:2920: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /pytorch/aten/src/ATen/native/layer_norm.cpp:344.)
+  return torch.rms_norm(input, normalized_shape, weight, eps)
+step      6/152 | tokens     0.98M | loss 10.3935 | lr 6.00e-04 | grad 0.43 | 26,854 tok/s | peak 5.02 GiB
+step     12/152 | tokens     1.97M | loss 10.2792 | lr 6.00e-04 | grad 0.53 | 29,165 tok/s | peak 5.02 GiB
+  validation CE: 10.1954 | ppl 26779.33
+step     18/152 | tokens     2.95M | loss 10.1125 | lr 6.00e-04 | grad 0.79 | 28,598 tok/s | peak 5.02 GiB
+step     24/152 | tokens     3.93M | loss 9.9047 | lr 6.00e-04 | grad 0.96 | 29,135 tok/s | peak 5.02 GiB
+  validation CE: 9.7254 | ppl 16736.90
+step     30/152 | tokens     4.92M | loss 9.6030 | lr 6.00e-04 | grad 1.08 | 28,591 tok/s | peak 5.02 GiB
+step     36/152 | tokens     5.90M | loss 9.2797 | lr 6.00e-04 | grad 1.16 | 29,122 tok/s | peak 5.02 GiB
+  validation CE: 9.0611 | ppl 8613.99
+step     42/152 | tokens     6.88M | loss 8.9545 | lr 6.00e-04 | grad 1.26 | 28,585 tok/s | peak 5.02 GiB
+step     48/152 | tokens     7.86M | loss 8.6449 | lr 6.00e-04 | grad 1.34 | 29,139 tok/s | peak 5.02 GiB
+  validation CE: 8.4355 | ppl 4607.77
+step     54/152 | tokens     8.85M | loss 8.3527 | lr 6.00e-04 | grad 1.47 | 28,581 tok/s | peak 5.02 GiB
+step     60/152 | tokens     9.83M | loss 8.0989 | lr 6.00e-04 | grad 1.21 | 29,138 tok/s | peak 5.02 GiB
+  validation CE: 7.9436 | ppl 2817.37
+step     66/152 | tokens    10.81M | loss 7.8991 | lr 6.00e-04 | grad 1.26 | 28,576 tok/s | peak 5.02 GiB
+step     72/152 | tokens    11.80M | loss 7.7054 | lr 6.00e-04 | grad 1.10 | 29,109 tok/s | peak 5.02 GiB
+  validation CE: 7.5677 | ppl 1934.78
+step     78/152 | tokens    12.78M | loss 7.5561 | lr 6.00e-04 | grad 1.04 | 28,566 tok/s | peak 5.02 GiB
+step     84/152 | tokens    13.76M | loss 7.4690 | lr 6.00e-04 | grad 1.13 | 29,123 tok/s | peak 5.02 GiB
+  validation CE: 7.2905 | ppl 1466.27
+step     90/152 | tokens    14.75M | loss 7.2779 | lr 6.00e-04 | grad 1.23 | 28,583 tok/s | peak 5.02 GiB
+step     96/152 | tokens    15.73M | loss 7.2336 | lr 6.00e-04 | grad 0.67 | 29,143 tok/s | peak 5.02 GiB
+  validation CE: 7.1078 | ppl 1221.49
+step    102/152 | tokens    16.71M | loss 7.1626 | lr 6.00e-04 | grad 0.94 | 28,576 tok/s | peak 5.02 GiB
+step    108/152 | tokens    17.69M | loss 7.0921 | lr 5.87e-04 | grad 0.68 | 29,127 tok/s | peak 5.02 GiB
+  validation CE: 6.9822 | ppl 1077.31
+step    114/152 | tokens    18.68M | loss 7.0032 | lr 5.07e-04 | grad 0.62 | 28,574 tok/s | peak 5.02 GiB
+step    120/152 | tokens    19.66M | loss 6.9634 | lr 4.27e-04 | grad 0.65 | 29,128 tok/s | peak 5.02 GiB
+  validation CE: 6.8964 | ppl 988.74
+step    126/152 | tokens    20.64M | loss 6.9628 | lr 3.47e-04 | grad 0.69 | 28,578 tok/s | peak 5.02 GiB
+step    132/152 | tokens    21.63M | loss 6.8958 | lr 2.67e-04 | grad 0.74 | 29,125 tok/s | peak 5.02 GiB
+  validation CE: 6.8443 | ppl 938.55
+step    138/152 | tokens    22.61M | loss 6.8908 | lr 1.87e-04 | grad 0.49 | 28,579 tok/s | peak 5.02 GiB
+step    144/152 | tokens    23.59M | loss 6.8700 | lr 1.07e-04 | grad 0.44 | 29,105 tok/s | peak 5.02 GiB
+  validation CE: 6.8161 | ppl 912.41
+step    150/152 | tokens    24.58M | loss 6.8693 | lr 2.67e-05 | grad 0.45 | 28,575 tok/s | peak 5.02 GiB
+  validation CE: 6.8108 | ppl 907.59
+[nano-none] done: 24,903,680 tokens | steady 28,851 tok/s | final val CE 6.8108
