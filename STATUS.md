@@ -22,22 +22,21 @@ next step changes. Full history and reasoning: `docs/EXPERIMENT_LOG.md`.
 
 | Arm | Final val CE |
 |---|---|
-| nano-control (GQA baseline) | 6.8108 |
+| nano-control (GQA baseline, base LR) | 6.8108 |
 | nano (reservoir, OAERC banks) | 6.7719 |
 | nano-screening (baseline LR) | 6.8373 |
+| **nano-screening @ 27× plateau (lr 1.62e-2), full budget** | **5.7017** |
 | screening LR probes (40 steps, 6.55M tokens) | 1×→9.047, 3×→7.243, 9×→6.616, 27×→6.369 |
 
 ## Next steps (in order)
 
-1. LR sweep still monotone at 27× — bracket further (e.g. 81×) or stop and
-   move to the decisive experiments.
-2. **Decisive long-run tests:** full 24.9M-token screening run at the best
-   probe LR vs control, plus the **matched-LR control** (raised LR on GQA) —
-   separates "screening helps" from "recipe was under-tuned". Watch whether
-   the high-LR advantage survives the decay phase (the base-LR pilot led
-   early, then lost by 13M tokens).
-3. Re-check curve shape: left-shift (speed effect, tracks B/C) vs lower
-   plateau (real track-A gain).
+1. **Matched-LR control (decisive):** GQA at the same 27× schedule
+   (`nano-control-lr162`) — separates "screening helps" from "the nano recipe
+   was LR-under-tuned for any architecture". Without it the −1.11 result is
+   uninterpretable.
+2. Optionally bracket the plateau higher (81× probe) — 27× was the best point
+   tested and the sweep never turned over.
+3. Second seed of control vs winner for a noise floor before scaling up.
 4. Reservoir gates still pending: CPU falsification probe, GPU pilot.
 5. Decide which candidate gets the full-run budget; ask the professor for
    allocation. Push pending commits when authorized.

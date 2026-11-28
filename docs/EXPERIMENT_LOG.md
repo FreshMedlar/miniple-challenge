@@ -139,6 +139,32 @@ bracket the ceiling; the decisive control is the **matched-LR control**
 (raised LR on GQA attention), which separates "screening helps" from "the
 baseline recipe was under-tuned for this arm".
 
+### 2026-11-28 (evening) — LR sweep completion and the full-budget high-LR run
+
+| Probe | LR (AdamW / Muon) | Final val CE (40 steps) |
+|---|---|---|
+| lr06 (reference) | 6e-4 / 8e-4 | 9.047 |
+| lr18 | 1.8e-3 / 2.4e-3 | 7.243 |
+| lr54 | 5.4e-3 / 7.2e-3 | 6.616 |
+| lr162 | 1.62e-2 / 2.16e-2 | 6.369 |
+
+The sweep stayed monotone and stable at 27× (grad norms 0.41→0.17, no spikes)
+— no ceiling found.
+
+**Full-budget decisive run** (`nano-screening-lr162-full`; screening, 27×
+plateau, standard WSD 70/30 decay to zero, mb8×10, seed 1337, 24.9M tokens,
+weights saved):
+
+- Final val CE **5.7017** vs control 6.8108 — **−1.11 nats at equal tokens**.
+- The advantage survives and slightly widens through the decay phase
+  (−1.03 nats at 17.7M → −1.11 at 24.9M), so at nano scale this is a lower
+  plateau, not just a head start; train loss 5.76 shows no overfitting gap.
+- Throughput 24,657 tok/s; peak VRAM 6.17 GiB; wall 1,024 s.
+- Interpretation guard: the **matched-LR control** (GQA at the same 27×
+  schedule) has not been run — until it is, the −1.11 nats cannot be
+  attributed to the screening mechanism rather than to the raised schedule.
+  The LR was also never bracketed above 27×.
+
 ## Current decision state (2026-11-28)
 
 - No full 3B run has been started or authorized. Any full candidate run must
