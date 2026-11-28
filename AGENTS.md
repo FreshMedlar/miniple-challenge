@@ -2,7 +2,7 @@
 
 Read `README.md`, `docs/PROTOCOL.md`, the chosen section of `docs/TRACKS.md`, and the relevant code before editing. The student's stated track, approved resource allocation, and current experiment proposal define the task. If the track is unclear, inspect existing work and ask one focused question while doing safe setup checks.
 
-**Start of every session:** read `STATUS.md` for the current situation and next steps; `docs/EXPERIMENT_LOG.md` holds the full dated history, reasoning, and results. Keep both current: update `STATUS.md` whenever a run finishes, a decision is made, or the next step changes, and append completed work to `docs/EXPERIMENT_LOG.md` with dates, measurements, and reasoning.
+**Start of every session:** read `STATUS.md` — the short, always-current file with the situation, key numbers, next steps, and open caveats. `docs/EXPERIMENT_LOG.md` is the complete dated history with all steps, reasoning, and measurements; do **not** read it routinely — consult it only when you need the details or reasoning behind a past decision or result. Keep both current: update `STATUS.md` whenever a run finishes, a decision is made, or the next step changes, and append completed work to `docs/EXPERIMENT_LOG.md` with dates, measurements, and reasoning.
 
 ## Help the student conduct an experiment
 
