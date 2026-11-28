@@ -2,6 +2,8 @@
 
 Read `README.md`, `docs/PROTOCOL.md`, the chosen section of `docs/TRACKS.md`, and the relevant code before editing. The student's stated track, approved resource allocation, and current experiment proposal define the task. If the track is unclear, inspect existing work and ask one focused question while doing safe setup checks.
 
+**Start of every session:** read `STATUS.md` for the current situation and next steps; `docs/EXPERIMENT_LOG.md` holds the full dated history, reasoning, and results. Keep both current: update `STATUS.md` whenever a run finishes, a decision is made, or the next step changes, and append completed work to `docs/EXPERIMENT_LOG.md` with dates, measurements, and reasoning.
+
 ## Help the student conduct an experiment
 
 - Explain the hypothesis, the smallest useful change, the expected metric, and the check that could falsify the idea. Help the student understand and defend the result.
