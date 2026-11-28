@@ -25,14 +25,19 @@ next step changes. Full history and reasoning: `docs/EXPERIMENT_LOG.md`.
 | nano-control (GQA baseline) | 6.8108 |
 | nano (reservoir, OAERC banks) | 6.7719 |
 | nano-screening (baseline LR) | 6.8373 |
-| screening LR probes (40 steps, 6.55M tokens) | 1×→9.047, 3×→7.243, 9× running |
+| screening LR probes (40 steps, 6.55M tokens) | 1×→9.047, 3×→7.243, 9×→6.616, 27×→6.369 |
 
 ## Next steps (in order)
 
-1. Finish the screening LR sweep (9× probe running; bracket the ceiling).
-2. Run the **matched-LR control** probe (raised LR, GQA) — separates
-   "screening helps" from "the recipe was under-tuned".
-3. Re-run the screening nano pilot at its tuned LR vs control.
+1. LR sweep still monotone at 27× — bracket further (e.g. 81×) or stop and
+   move to the decisive experiments.
+2. **Decisive long-run tests:** full 24.9M-token screening run at the best
+   probe LR vs control, plus the **matched-LR control** (raised LR on GQA) —
+   separates "screening helps" from "recipe was under-tuned". Watch whether
+   the high-LR advantage survives the decay phase (the base-LR pilot led
+   early, then lost by 13M tokens).
+3. Re-check curve shape: left-shift (speed effect, tracks B/C) vs lower
+   plateau (real track-A gain).
 4. Reservoir gates still pending: CPU falsification probe, GPU pilot.
 5. Decide which candidate gets the full-run budget; ask the professor for
    allocation. Push pending commits when authorized.
