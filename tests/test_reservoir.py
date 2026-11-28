@@ -82,8 +82,9 @@ class ReservoirBankTests(unittest.TestCase):
             actual = torch.linalg.eigvals(block).abs().max().item()
             self.assertAlmostEqual(actual, radius, places=4)
 
-    def test_orthogonal_bank_is_scaled_haar_rotation(self):
-        cfg = tiny_config(reservoir_orthogonal=True)
+    def test_bank_is_scaled_haar_rotation(self):
+        # The only construction: Haar-orthogonal recurrent blocks scaled by rho.
+        cfg = tiny_config()
         bank = FrozenReservoirBank(cfg)
         for block, radius in zip(bank.w_rec, cfg.reservoir_radii):
             q = block / radius
@@ -91,13 +92,13 @@ class ReservoirBankTests(unittest.TestCase):
             self.assertTrue(torch.allclose(q @ q.T, identity, atol=1e-4))
             self.assertAlmostEqual(
                 torch.linalg.eigvals(block).abs().max().item(), radius, places=4)
-        # The orthogonal variant must remain causal and deterministic.
+        # The bank must remain causal and deterministic.
         ids = torch.randint(0, 32, (1, 16))
         self.assertEqual(bank(ids).shape, (1, 16, bank.output_dim))
         self.assertTrue(torch.equal(bank(ids), FrozenReservoirBank(cfg)(ids)))
 
     def test_log_leaks_ladder_spans_configured_range(self):
-        cfg = tiny_config(reservoir_log_leaks=True)
+        cfg = tiny_config()
         bank = FrozenReservoirBank(cfg)
         leak = bank.leak.view(-1)
         self.assertAlmostEqual(float(leak.max()), max(cfg.reservoir_leaks), places=6)

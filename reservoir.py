@@ -71,45 +71,33 @@ class FrozenReservoirBank(nn.Module):
             (self.n_reservoirs, self.input_dim, self.width), generator=generator
         ) * scale
 
-        # Recurrent weights. Default: Gaussian rescaled per reservoir so the
-        # spectral radius (largest |eigenvalue|) equals the configured rho.
-        # Orthogonal variant: a Haar-orthogonal matrix scaled by rho — exactly
-        # norm-preserving rotations (no directional contraction bias), with the
-        # spectral radius equal to rho by construction.
-        self.orthogonal = bool(cfg.reservoir_orthogonal)
+        # Recurrent weights: a Haar-orthogonal matrix per reservoir scaled by
+        # rho — exactly norm-preserving rotations (no directional contraction
+        # bias), with the spectral radius equal to rho by construction. The
+        # earlier eigenvalue-rescaled Gaussian variant was removed after the
+        # nano pilots (commit ef619de): the orthogonal banks matched its loss
+        # at equal tokens with the same cost, so the simpler-to-defend
+        # construction is the only one kept.
         rec_blocks = []
         for rho in self.radii:
-            if self.orthogonal:
-                matrix = torch.randn(
-                    (self.width, self.width), generator=generator, dtype=torch.float64
-                )
-                q, r = torch.linalg.qr(matrix)
-                signs = torch.diag(r).sign()
-                signs[signs == 0] = 1.0
-                rec_blocks.append((q * signs.unsqueeze(0)).float() * rho)
-            else:
-                w = torch.randn((self.width, self.width), generator=generator)
-                radius = torch.linalg.eigvals(w).abs().max().item()
-                if radius == 0.0:
-                    raise RuntimeError("degenerate random recurrent matrix")
-                rec_blocks.append(w * (rho / radius))
+            matrix = torch.randn(
+                (self.width, self.width), generator=generator, dtype=torch.float64
+            )
+            q, r = torch.linalg.qr(matrix)
+            signs = torch.diag(r).sign()
+            signs[signs == 0] = 1.0
+            rec_blocks.append((q * signs.unsqueeze(0)).float() * rho)
         w_rec = torch.stack(rec_blocks, dim=0)
 
-        # Leak rates. Default: one scalar alpha per bank. Log-spaced variant: a
-        # per-neuron ladder across the whole ensemble from min to max of the
-        # configured leaks, split contiguously per bank — together with the
-        # per-bank radii this tiles the full timescale range smoothly
-        # (tau = 1/(alpha*(1-rho))), instead of four discrete timescales.
-        if cfg.reservoir_log_leaks:
-            low, high = min(self.leaks), max(self.leaks)
-            ladder = torch.logspace(
-                math.log10(high), math.log10(low), self.n_reservoirs * self.width
-            )
-            leak = ladder.view(self.n_reservoirs, self.width)
-        else:
-            leak = torch.tensor(self.leaks, dtype=torch.float32
-                                ).repeat_interleave(self.width).view(
-                self.n_reservoirs, self.width)
+        # Leak rates: a per-neuron log-spaced ladder across the whole ensemble
+        # from min to max of the configured leaks, split contiguously per bank —
+        # together with the per-bank radii this tiles the full timescale range
+        # smoothly (tau = 1/(alpha*(1-rho))) instead of one scalar leak per bank.
+        low, high = min(self.leaks), max(self.leaks)
+        ladder = torch.logspace(
+            math.log10(high), math.log10(low), self.n_reservoirs * self.width
+        )
+        leak = ladder.view(self.n_reservoirs, self.width)
 
         # Frozen weights are nn.Parameters (not buffers) so they count in
         # model.parameters(), serialize into checkpoints, and are skipped by

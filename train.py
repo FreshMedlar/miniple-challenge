@@ -544,12 +544,13 @@ def main():
             f"total parameters: {raw_model.num_total_parameters():,} "
             f"({raw_model.num_total_parameters()/1e6:.3f}M)"
         )
+        # The bank uses a per-neuron log-spaced leak ladder (see reservoir.py),
+        # so report the ensemble timescale range instead of per-bank values.
+        fast = 1.0 / (max(cfg.reservoir_leaks) * (1.0 - min(cfg.reservoir_radii)))
+        slow = 1.0 / (min(cfg.reservoir_leaks) * (1.0 - max(cfg.reservoir_radii)))
         print(
-            "reservoir timescales (steps): "
-            + ", ".join(
-                f"{1.0 / (leak * (1.0 - radius)):.0f}"
-                for leak, radius in zip(cfg.reservoir_leaks, cfg.reservoir_radii)
-            )
+            f"reservoir timescale ladder (steps): {fast:.0f} - {slow:.0f} "
+            f"({len(cfg.reservoir_leaks) * cfg.reservoir_width} neurons)"
         )
     print(f"position encoding: local=RoPE; global={'NoPE' if cfg.global_nope else 'RoPE'}")
     print(f"attention layout: {cfg.attention_pattern}")

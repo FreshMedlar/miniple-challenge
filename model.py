@@ -58,14 +58,6 @@ class MiniPLEConfig:
     reservoir_radii: tuple[float, ...] = (0.95, 0.967, 0.98, 0.987)
     reservoir_input_gain: float = 0.5
     reservoir_seed: int = 1337
-    # Bank construction variants (BalanceAccordance/attn_compare OAERC-skip ideas):
-    # orthogonal: Haar-orthogonal recurrent matrices scaled by rho (norm-preserving,
-    #   spectral radius exactly rho) instead of eigenvalue-rescaled Gaussians.
-    # log_leaks: per-neuron log-spaced leak rates across the whole ensemble
-    #   (min to max of reservoir_leaks), split contiguously per bank — a smooth
-    #   timescale ladder instead of one scalar leak per bank.
-    reservoir_orthogonal: bool = False
-    reservoir_log_leaks: bool = False
 
     dropout: float = 0.0
     rope_base: float = 10_000.0
@@ -121,8 +113,6 @@ class MiniPLEConfig:
             raise ValueError("loss_backend must be one of: auto, torch, liger, chunked")
         if not isinstance(self.reservoir_enabled, bool):
             raise ValueError("reservoir_enabled must be a boolean")
-        if not isinstance(self.reservoir_orthogonal, bool) or not isinstance(self.reservoir_log_leaks, bool):
-            raise ValueError("reservoir_orthogonal and reservoir_log_leaks must be booleans")
         if self.reservoir_enabled:
             # JSON round-trips (from_checkpoint) turn tuples into lists.
             self.reservoir_leaks = tuple(float(x) for x in self.reservoir_leaks)

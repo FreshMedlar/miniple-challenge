@@ -76,13 +76,9 @@ def parse_args():
     p.add_argument("--grad-accum", type=int, default=None)
     p.add_argument("--seq-len", type=int, default=2048)
     p.add_argument("--warmup-tokens", type=int, default=None,
-                   help="Default: max(500k, 1% of the run)")
+                   help="Default: max(500k, 1%% of the run)")
     p.add_argument("--no-reservoir", action="store_true",
                    help="Disable the frozen reservoir bank (control arm)")
-    p.add_argument("--reservoir-orthogonal", action="store_true",
-                   help="Haar-orthogonal recurrent matrices scaled by rho (OAERC idea 1)")
-    p.add_argument("--reservoir-log-leaks", action="store_true",
-                   help="Per-neuron log-spaced leak ladder across the ensemble (OAERC idea 2)")
     p.add_argument("--lr", type=float, default=6e-4)
     p.add_argument("--muon-lr", type=float, default=8e-4)
     p.add_argument("--weight-decay", type=float, default=0.1)
@@ -104,10 +100,11 @@ def parse_args():
     if args.out_dir is None:
         if args.no_reservoir:
             name = args.size + "-control"
-        elif args.reservoir_orthogonal or args.reservoir_log_leaks:
-            name = args.size + "-oaerc"
         else:
-            name = args.size
+            # Keep the "-oaerc" suffix: it names the orthogonal/log-leak bank
+            # construction and keeps new runs distinct from the historical
+            # Gaussian-bank run directories (e.g. scaling/runs/nano).
+            name = args.size + "-oaerc"
         args.out_dir = Path("scaling/runs") / name
     return args
 
@@ -158,8 +155,6 @@ def main():
         attention_pattern=preset["attention_pattern"], ple_dim=preset["ple_dim"],
         attn_backend="auto", loss_backend="auto",
         reservoir_enabled=not args.no_reservoir,
-        reservoir_orthogonal=args.reservoir_orthogonal,
-        reservoir_log_leaks=args.reservoir_log_leaks,
     )
     model = MiniPLE(cfg).to(device)
     trainable = model.num_parameters()
@@ -190,13 +185,10 @@ def main():
         args.val_file, min(args.eval_sequences, 16), args.seq_len, device, seed=args.seed)
 
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu"
-    variant = ("none" if args.no_reservoir else
-               "oaerc" if (args.reservoir_orthogonal or args.reservoir_log_leaks) else "banks")
+    variant = "none" if args.no_reservoir else "oaerc"
     run_name = f"{args.size}-{variant}"
     header = {
         "run": run_name, "size": args.size, "reservoir": not args.no_reservoir,
-        "reservoir_orthogonal": args.reservoir_orthogonal,
-        "reservoir_log_leaks": args.reservoir_log_leaks,
         "seed": args.seed, "device": str(device), "gpu": gpu_name,
         "torch": torch.__version__, "dtype": str(dtype),
         "tokens_per_step": tokens_per_step, "total_steps": total_steps,

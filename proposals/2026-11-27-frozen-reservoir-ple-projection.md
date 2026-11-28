@@ -127,6 +127,17 @@ run is requested.
 
 ## Implementation status (2026-11-27, code landed, no run started)
 
+Bank-construction update (2026-11-28): after the first nano-scale pilot arms
+(commit `ef619de`), the eigenvalue-rescaled Gaussian recurrent matrices and
+per-bank scalar leaks were **removed**; the Haar-orthogonal + per-neuron
+log-spaced leak ladder (the `nano-oaerc` arm, final val CE 6.7719 vs 6.7768
+Gaussian vs 6.8108 control at 24.9M tokens) is now the only construction, and
+the `reservoir_orthogonal` / `reservoir_log_leaks` config fields are gone.
+Caveat recorded: the Gaussian-vs-OAERC gap (0.005 nat) is single-seed and within
+pilot noise, so this is a simplification decision (one defensible construction),
+not an evidence-ranked superiority claim; the historical Gaussian run is kept in
+`scaling/runs/nano`.
+
 Implemented and CPU-verified in this working copy:
 
 - `reservoir.py` — `FrozenReservoirBank`: 4 leaky tanh reservoirs
