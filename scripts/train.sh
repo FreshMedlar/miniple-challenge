@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Default 3B-token single-GPU recipe, initialized from scratch. Pass --resume PATH to continue a checkpoint.
 # Set RESERVOIR=1 to train the Track-A reservoir candidate (adds --reservoir; see
-# proposals/2026-11-27-frozen-reservoir-ple-projection.md). Default is the unchanged baseline.
+# proposals/2026-11-27-frozen-reservoir-ple-projection.md). Set SCREENING=1 to
+# train the Track-A screening candidate (adds --screening; see screening.py).
+# Default is the unchanged baseline.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python_bin="${PYTHON:-$PWD/.venv/bin/python}"
@@ -65,6 +67,10 @@ reservoir_args=()
 if [[ "${RESERVOIR:-0}" == "1" ]]; then
   reservoir_args=(--reservoir)
 fi
+screening_args=()
+if [[ "${SCREENING:-0}" == "1" ]]; then
+  screening_args=(--screening)
+fi
 "$python_bin" -u train.py --data-dir "$data_dir" --out-dir "$out_dir" \
   --stage1-tokens "$stage1_tokens" --decay-tokens "$decay_tokens" \
   --mix-start-tokens "$mix_start_tokens" \
@@ -75,5 +81,6 @@ fi
   --compile --compile-mode max-autotune-no-cudagraphs \
   --log-interval 10 --eval-interval 250 --eval-sequences 128 --save-interval 1000 --seed 1337 \
   "${reservoir_args[@]}" \
+  "${screening_args[@]}" \
   "$@" 2>&1 | tee -a "$out_dir/train.log"
 printf '%s\n' complete >"$out_dir/status"

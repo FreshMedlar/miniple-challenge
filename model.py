@@ -16,6 +16,7 @@ from attention_sinks import (
     sdpa_attention_with_sink,
 )
 from reservoir import FrozenReservoirBank
+from screening import ScreeningAttention
 
 try:
     from liger_kernel.transformers import LigerFusedLinearCrossEntropyLoss
@@ -58,6 +59,17 @@ class MiniPLEConfig:
     reservoir_radii: tuple[float, ...] = (0.95, 0.967, 0.98, 0.987)
     reservoir_input_gain: float = 0.5
     reservoir_seed: int = 1337
+
+    # Screening attention (Multiscreen; Nakanishi, "Screening Is Enough",
+    # arXiv:2604.01178) as a Track-A candidate: replaces softmax GQA attention
+    # with bounded cosine similarity, content thresholding, ReLU-squared
+    # relevance, and per-head learned windows (see screening.py). Disabled by
+    # default: the baseline architecture and its checkpoints are untouched.
+    # Local layers start their learned window at local_window, global layers at
+    # max_seq_len (MiPE then degenerates to the identity, keeping NoPE globals).
+    screening_enabled: bool = False
+    screening_dim_keys: int = 16
+    screening_dim_values: int = 64
 
     dropout: float = 0.0
     rope_base: float = 10_000.0
@@ -113,6 +125,11 @@ class MiniPLEConfig:
             raise ValueError("loss_backend must be one of: auto, torch, liger, chunked")
         if not isinstance(self.reservoir_enabled, bool):
             raise ValueError("reservoir_enabled must be a boolean")
+        if not isinstance(self.screening_enabled, bool):
+            raise ValueError("screening_enabled must be a boolean")
+        if self.screening_enabled:
+            if self.screening_dim_keys <= 0 or self.screening_dim_values <= 0:
+                raise ValueError("screening_dim_keys and screening_dim_values must be positive")
         if self.reservoir_enabled:
             # JSON round-trips (from_checkpoint) turn tuples into lists.
             self.reservoir_leaks = tuple(float(x) for x in self.reservoir_leaks)
@@ -287,7 +304,10 @@ class PLEInjection(nn.Module):
 class MiniPLEBlock(nn.Module):
     def __init__(self, cfg: MiniPLEConfig, is_local: bool):
         super().__init__()
-        self.attn = GQAAttention(cfg, is_local=is_local)
+        if cfg.screening_enabled:
+            self.attn = ScreeningAttention(cfg, is_local=is_local)
+        else:
+            self.attn = GQAAttention(cfg, is_local=is_local)
         self.mlp = ReLU2MLP(cfg)
         self.ple = PLEInjection(cfg)
 
@@ -375,9 +395,10 @@ class MiniPLE(nn.Module):
     def _zero_init_residual_projections(self) -> None:
         # Residual branches start as identity paths, as in the speedrun-inspired recipe.
         for block in self.blocks:
-            nn.init.zeros_(block.attn.out_proj.weight)
-            nn.init.zeros_(block.mlp.fc2.weight)
-        # The reservoir projection starts at zero so the candidate model begins
+            # GQAAttention exposes out_proj; ScreeningAttention exposes to_out.
+            out_proj = block.attn.out_proj if hasattr(block.attn, "out_proj") else block.attn.to_out
+            nn.init.zeros_(out_proj.weight)
+            nn.init.zeros_(block.mlp.fc2.weight)        # The reservoir projection starts at zero so the candidate model begins
         # training from exactly the baseline function.
         if self.reservoir_bank is not None:
             nn.init.zeros_(self.reservoir_proj.weight)

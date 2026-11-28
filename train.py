@@ -226,6 +226,12 @@ def parse_args():
              "(Track-A candidate; see proposals/2026-11-27-frozen-reservoir-ple-projection.md). "
              "Off by default: the supplied baseline recipe is unchanged.",
     )
+    p.add_argument(
+        "--screening", action="store_true",
+        help="Replace softmax GQA attention with Multiscreen screening attention "
+             "(Track-A candidate; Nakanishi, arXiv:2604.01178; see screening.py). "
+             "Off by default: the supplied baseline recipe is unchanged.",
+    )
     p.add_argument("--resume", type=Path, default=None)
     return p.parse_args()
 
@@ -520,11 +526,16 @@ def main():
             raise ValueError("Resume vocabulary/context mismatch; keep data and --seq-len unchanged")
     else:
         cfg = MiniPLEConfig(
-            vocab_size=vocab_size, max_seq_len=args.seq_len, reservoir_enabled=args.reservoir
+            vocab_size=vocab_size, max_seq_len=args.seq_len,
+            reservoir_enabled=args.reservoir, screening_enabled=args.screening,
         )
     if cfg.reservoir_enabled != args.reservoir:
         raise ValueError(
             "Resume reservoir mismatch: keep --reservoir unchanged when resuming or branching"
+        )
+    if cfg.screening_enabled != args.screening:
+        raise ValueError(
+            "Resume screening mismatch: keep --screening unchanged when resuming or branching"
         )
     cfg.attn_backend = args.attn
     cfg.loss_backend = args.loss_backend
@@ -554,6 +565,11 @@ def main():
         )
     print(f"position encoding: local=RoPE; global={'NoPE' if cfg.global_nope else 'RoPE'}")
     print(f"attention layout: {cfg.attention_pattern}")
+    if cfg.screening_enabled:
+        print(
+            f"attention kind: screening (Multiscreen; "
+            f"dim_keys={cfg.screening_dim_keys}, dim_values={cfg.screening_dim_values})"
+        )
     print(f"attention windows: local={cfg.local_window}; global/context={cfg.max_seq_len}")
     print(f"learned attention sinks: {cfg.n_layers * cfg.n_heads} (one logit per head)")
 

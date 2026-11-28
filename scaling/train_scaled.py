@@ -79,6 +79,10 @@ def parse_args():
                    help="Default: max(500k, 1%% of the run)")
     p.add_argument("--no-reservoir", action="store_true",
                    help="Disable the frozen reservoir bank (control arm)")
+    p.add_argument("--screening", action="store_true",
+                   help="Replace GQA attention with Multiscreen screening attention (see screening.py)")
+    p.add_argument("--save-weights", action="store_true",
+                   help="Save the final model state_dict and config to <out-dir>/model.pt")
     p.add_argument("--lr", type=float, default=6e-4)
     p.add_argument("--muon-lr", type=float, default=8e-4)
     p.add_argument("--weight-decay", type=float, default=0.1)
@@ -98,7 +102,9 @@ def parse_args():
     args.warmup_tokens = (max(500_000, args.tokens // 100)
                           if args.warmup_tokens is None else args.warmup_tokens)
     if args.out_dir is None:
-        if args.no_reservoir:
+        if args.screening:
+            name = args.size + "-screening"
+        elif args.no_reservoir:
             name = args.size + "-control"
         else:
             # Keep the "-oaerc" suffix: it names the orthogonal/log-leak bank
@@ -155,6 +161,7 @@ def main():
         attention_pattern=preset["attention_pattern"], ple_dim=preset["ple_dim"],
         attn_backend="auto", loss_backend="auto",
         reservoir_enabled=not args.no_reservoir,
+        screening_enabled=args.screening,
     )
     model = MiniPLE(cfg).to(device)
     trainable = model.num_parameters()
@@ -185,10 +192,12 @@ def main():
         args.val_file, min(args.eval_sequences, 16), args.seq_len, device, seed=args.seed)
 
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu"
-    variant = "none" if args.no_reservoir else "oaerc"
+    variant = ("screening" if args.screening else
+               "none" if args.no_reservoir else "oaerc")
     run_name = f"{args.size}-{variant}"
     header = {
         "run": run_name, "size": args.size, "reservoir": not args.no_reservoir,
+        "screening": args.screening,
         "seed": args.seed, "device": str(device), "gpu": gpu_name,
         "torch": torch.__version__, "dtype": str(dtype),
         "tokens_per_step": tokens_per_step, "total_steps": total_steps,
@@ -277,6 +286,13 @@ def main():
     if device.type == "cuda":
         summary["peak_vram_gib"] = torch.cuda.max_memory_allocated() / 2**30
     (args.out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    if args.save_weights:
+        # Weights stay out of Git (*.pt is gitignored); the config travels with
+        # the state_dict so the arm can be re-constructed exactly.
+        torch.save({"model_config": asdict(cfg), "model_state": model.state_dict()},
+                    args.out_dir / "model.pt")
+        log_metrics(args.out_dir, "weights_saved", path="model.pt",
+                    trainable_params=trainable, total_params=total)
     log_metrics(args.out_dir, "complete", tokens=summary["completed_tokens"],
                 steady_tokens_per_second=steady_tok_s,
                 final_validation_ce=summary["final_validation_ce"])

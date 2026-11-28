@@ -1,0 +1,14 @@
+{"time_unix": 1795868186.76103, "event": "train", "step": 6, "tokens": 983040, "loss": 10.326188246409098, "lr": 0.0018, "grad_norm": 0.808360755443573, "tokens_per_second": 23424.171655129772}
+{"time_unix": 1795868187.519098, "event": "validation", "step": 6, "tokens": 983040, "loss": 10.09449577331543, "perplexity": 24209.38806084422, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868226.7130184, "event": "train", "step": 12, "tokens": 1966080, "loss": 9.804605642954508, "lr": 0.0018, "grad_norm": 1.0998610258102417, "tokens_per_second": 24605.76483340086}
+{"time_unix": 1795868227.4252133, "event": "validation", "step": 12, "tokens": 1966080, "loss": 9.323092460632324, "perplexity": 11193.543978949274, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868266.6176922, "event": "train", "step": 18, "tokens": 2949120, "loss": 8.96176274617513, "lr": 0.0018, "grad_norm": 1.546120047569275, "tokens_per_second": 24634.924284634642}
+{"time_unix": 1795868267.3293447, "event": "validation", "step": 18, "tokens": 2949120, "loss": 8.471171855926514, "perplexity": 4775.10793060056, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868306.5278847, "event": "train", "step": 24, "tokens": 3932160, "loss": 8.258689721425375, "lr": 0.0018, "grad_norm": 1.1680383682250977, "tokens_per_second": 24631.52645289951}
+{"time_unix": 1795868307.239362, "event": "validation", "step": 24, "tokens": 3932160, "loss": 7.828478097915649, "perplexity": 2511.104808208767, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868346.434614, "event": "train", "step": 30, "tokens": 4915200, "loss": 7.677447160085042, "lr": 0.0016363636363636363, "grad_norm": 3.161630392074585, "tokens_per_second": 24633.652274001895}
+{"time_unix": 1795868347.146741, "event": "validation", "step": 30, "tokens": 4915200, "loss": 7.42802882194519, "perplexity": 1682.4878194613534, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868386.3375812, "event": "train", "step": 36, "tokens": 5898240, "loss": 7.406576792399089, "lr": 0.0006545454545454545, "grad_norm": 1.044426679611206, "tokens_per_second": 24635.97579775081}
+{"time_unix": 1795868387.0496464, "event": "validation", "step": 36, "tokens": 5898240, "loss": 7.266888380050659, "perplexity": 1432.0874012501904, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868413.8835099, "event": "validation", "step": 40, "tokens": 6553600, "loss": 7.242687702178955, "perplexity": 1397.8459200720572, "sequences": 32, "full_vocabulary": true}
+{"time_unix": 1795868413.884036, "event": "complete", "tokens": 6553600, "steady_tokens_per_second": 24633.652274001895, "final_validation_ce": 7.242687702178955}
