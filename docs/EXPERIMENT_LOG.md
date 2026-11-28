@@ -170,6 +170,35 @@ weights saved):
   entered the record. `scaling/plots/scaling_curves.png` regenerated with all
   nine runs.
 
+### 2026-11-28 — Reference: baseline GQA tile vs the screening tile
+
+GQA (Grouped-Query Attention, Ainslie et al. 2023): multiple query heads share
+fewer key/value heads — here 8 query heads over 2 KV heads, each KV head
+broadcast to 4 query heads; 4× smaller KV projections/cache/traffic than full
+MHA. Differences as implemented in this repo (`model.py` GQAAttention vs
+`screening.py` ScreeningAttention):
+
+| Aspect | Baseline (GQA) | Screening (Multiscreen) |
+|---|---|---|
+| Head structure | 8 query heads share 2 KV heads | one K/V head per query head (no grouping) |
+| Q/K/V dims | 64/64/64 per head | 16/16/64 per head (`dim_keys=16, dim_values=64`) |
+| Projections | fused qkv_proj + out_proj | to_queries_gates (q+gate) + to_keys_values (k+v) + to_out |
+| Pre-norms | per-head RMSNorm on q, k | L2-norm of q, k **and v** (bounded cosine sim) |
+| Relevance | softmax (weights sum to 1) | threshold `1 − r(1−sim)` then ReLU² — absolute, can be all-zero |
+| Attention sinks | learned per-head softmax sink | removed (no analog) |
+| Positions | RoPE local / NoPE global | MiPE rotation of first 2 q/k coords; identity for globals |
+| Window | fixed hard causal 256 / full | learned per-head causal cosine soft-window |
+| Aggregation | standard weighted sum | unnormalized sum of L2-normed values, TanhNorm, silu-tanh gate, learned head scale |
+| Learned scalars | sink logits | acceptance width, window, head-wise scale (3/head) |
+| Compute | FlashAttention/SDPA, BF16 | materialized quadratic sim, FP32 core under BF16 autocast |
+| Inference | KV cache supported | not implemented (raises); fresh windows only |
+| Cost | 146,496,016 params | 152,392,240 (+4.0%); ~14% slower; mb16 OOMs on 8 GB |
+| Init | out_proj zero-init | to_out zero-init → baseline-equal at init |
+
+Philosophy in one line: softmax always renormalizes (every key gets some
+weight), screening rejects (irrelevant keys contribute exactly zero); and
+GQA's shared-KV efficiency trick is precisely what screening gives up.
+
 ## Current decision state (2026-11-28)
 
 - No full 3B run has been started or authorized. Any full candidate run must
