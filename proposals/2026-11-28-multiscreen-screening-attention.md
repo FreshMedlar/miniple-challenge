@@ -90,7 +90,10 @@ probes executed on the local desktop GPU, no full 3B run requested or started.**
 | nano-screening | screening at baseline LR vs nano-control | 1337 | 24.9M | 0.28 | final val CE **6.8373** vs control 6.8108 (+0.027); −0.12 ahead at ~6M tokens; 24.8k tok/s; 6.17 GiB | LR probes — early-fast/late-plateau suggests under-tuned schedule |
 | nano-screening-lr06 | 40-step probe, baseline LR 6e-4 | 1337 | 6.55M | 0.07 | val CE **9.047** | reference point for the sweep |
 | nano-screening-lr18 | 40-step probe, LR 1.8e-3 (3×) | 1337 | 6.55M | 0.07 | val CE **7.243** | screen arm takes much higher LR; continue sweep |
-| nano-screening-lr54 | 40-step probe, LR 5.4e-3 (9×) | 1337 | 6.55M | 0.07 | running | bracket the ceiling; then matched-LR control probe |
+| nano-screening-lr54 | 40-step probe, LR 5.4e-3 (9×) | 1337 | 6.55M | 0.07 | val CE **6.616** | still monotone; continue sweep |
+| nano-screening-lr162 | 40-step probe, LR 1.62e-2 (27×) | 1337 | 6.55M | 0.07 | val CE **6.369**, stable (grads 0.41→0.17) | no ceiling found; run full budget at 27× |
+| nano-screening-lr162-full (aborted) | full run at 27×, launched with preset mb16×5 by mistake | 1337 | 0 (killed) | ~0.003 | killed before first log point; would OOM at mb16 | relaunch at mb8/accum10 |
+| nano-screening-lr162-full | screening, 27× plateau, full budget, WSD decay | 1337 | 24.9M | 0.29 | final val CE **5.7017** vs control 6.8108 (**−1.11 nats**); gap widens through decay; 24.7k tok/s; 6.17 GiB | matched-LR GQA control at the same schedule — decisive; plateau never bracketed above 27× |
 | control (3B, supplied) | unchanged baseline | 1337 | 3B | 0 if hashes verify | not started | candidate vs control final CE |
 
 Weights: `scaling/runs/nano-screening/model.pt` (gitignored; config travels

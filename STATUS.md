@@ -1,6 +1,6 @@
 # STATUS — read this first
 
-Last updated: 2026-11-28 (after the screening LR probes). Keep this file short
+Last updated: 2026-11-28 evening (after the full-budget 27× screening run). Keep this file short
 and current: update it whenever a run finishes, a decision is made, or the
 next step changes. Full history and reasoning: `docs/EXPERIMENT_LOG.md`.
 

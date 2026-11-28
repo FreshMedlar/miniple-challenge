@@ -164,6 +164,11 @@ weights saved):
   schedule) has not been run — until it is, the −1.11 nats cannot be
   attributed to the screening mechanism rather than to the raised schedule.
   The LR was also never bracketed above 27×.
+- Operational note: the first launch of the full run mistakenly used the
+  nano preset's microbatch 16×5 (known to OOM for screening); it was killed
+  before its first log point and relaunched at mb8×10 — no stale metrics
+  entered the record. `scaling/plots/scaling_curves.png` regenerated with all
+  nine runs.
 
 ## Current decision state (2026-11-28)
 
