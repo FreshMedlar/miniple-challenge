@@ -264,3 +264,38 @@ frozen control CE as `3.0082439557317873`, and the screening proposal as
 `3.008243955717873` — both typos. They now quote the canonical
 **3.0082439556717873** from `baselines/3b/validation.json`. Only the documents
 changed; the frozen reference and validation bytes are untouched.
+
+## 2026-12-01 — Scope decision: screening is the only active candidate
+
+**Decision.** Work on track A focuses solely on the screening implementation
+(`--screening`, `screening.py`). `STATUS.md` now tracks that one candidate;
+the other two stay documented here and in their proposals, with no further
+development planned for now.
+
+**What happens to the other two.**
+
+- **Reservoir** (frozen OAERC banks in the PLE path, `--reservoir`,
+  `proposals/2026-11-27-frozen-reservoir-ple-projection.md`): parked, not
+  refuted. Code is kept and its nano arm measured 6.7719 vs control 6.8108 at
+  24.9M tokens, but its planned gates (CPU falsification probe, GPU pilot,
+  full run) were never started, so no claim about it is established either way.
+  Reviving it means starting from gate one.
+- **Declared Gram/CKA distillation**
+  (`proposals/2026-11-30-declared-gram-distillation.md`): retained as a merged
+  upstream proposal, not pursued. It remains self-labelled DRAFT with G0/G1
+  unmet, no GPU allocation and no measurements from this working copy. It is a
+  teacher-based data condition, so it was never rankable against the
+  architecture candidates anyway.
+
+**Reasoning.** Only screening has a measured, unexpectedly large signal at
+nano scale (−1.11 nats at equal tokens against the base-LR control) plus a
+complete implementation and test suite. Splitting effort across three candidates
+would leave the decisive matched-LR control unrun for all of them. Keeping the
+parked work in this log preserves the negative and unstarted results instead of
+deleting them, so the choice stays reviewable.
+
+**What this does not change.** No measurement is invalidated and nothing was
+deleted or reinterpreted: the reservoir's 6.7719, the screening numbers and the
+2026-12-01 merge record stand as before. The decisive next step is unchanged —
+the matched-LR control (GQA at the same 27× schedule) — and raising LR 27× is a
+recipe change that must be carried by the control before any result is reported.
