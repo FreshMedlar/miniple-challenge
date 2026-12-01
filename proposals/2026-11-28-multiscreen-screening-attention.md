@@ -17,7 +17,7 @@ probes executed on the local desktop GPU, no full 3B run requested or started.**
 - Primary metric and exact success criterion: final full-vocabulary
   next-token CE on the frozen 128×2048 validation protocol after exactly
   **2,999,910,400** predicted tokens, vs the supplied control
-  **3.008243955717873**. Success = candidate CE below control by more than
+  **3.0082439556717873**. Success = candidate CE below control by more than
   run-to-run variability; smaller differences are inconclusive per
   `docs/TRACKS.md`. One seed is *preliminary* by rule.
 - Control and treatment: control = the supplied assignment baseline (usable

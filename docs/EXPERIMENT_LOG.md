@@ -15,7 +15,7 @@ with the frozen 3B-token protocol numbers.
   `WORKFLOW.md` (shared venv `~/Projects/.venv`; ROCm flags from `~/.bashrc`;
   training happens on `medlar-desktop`, RX 6600 XT 8 GB).
 - Matched 3B assignment baseline published with canonical data hashes:
-  final frozen-protocol validation CE **3.0082439557317873** at exactly
+  final frozen-protocol validation CE **3.0082439556717873** at exactly
   **2,999,910,400** predicted tokens, seed 1337. This is the A-track control
   target; it may be used unchanged only after all four training-stream
   SHA256s in `baselines/3b/data.sha256` verify.
@@ -170,7 +170,7 @@ weights saved):
   entered the record. `scaling/plots/scaling_curves.png` regenerated with all
   nine runs.
 
-### 2026-11-28 — Reference: baseline GQA tile vs the screening tile
+## 2026-11-28 — Reference: baseline GQA tile vs the screening tile
 
 GQA (Grouped-Query Attention, Ainslie et al. 2023): multiple query heads share
 fewer key/value heads — here 8 query heads over 2 KV heads, each KV head
@@ -208,3 +208,59 @@ GQA's shared-KV efficiency trick is precisely what screening gives up.
 - Reservoir and screening remain separate main factors; combining them needs
   its own proposal and ablations.
 - All pilot evidence is single-seed, nano-scale, development-set.
+
+## 2026-12-01 — Upstream integration: declared Gram/CKA distillation proposal merged (commit f391c4c)
+
+**What happened (repository, not a run).** Local `main` had diverged from
+`origin/main`: 9 local commits (the whole screening line of work) and 2 remote
+commits from the merge base `7a2bdcd`. The remote side was
+`e270faa` (adds `proposals/2026-11-30-good-view-auxiliary-objective.md`) then
+`0ee7d36` (replaces that file with
+`proposals/2026-11-30-declared-gram-distillation.md`); the good-view document
+never existed in local history, so it is not part of this working copy.
+
+**Decision.** Keep both histories — merge rather than rebase or discard —
+because the two sides touch disjoint files and the local screening record is
+already cited by `STATUS.md` and this log. A `--no-ff` merge (`f391c4c`) was
+made and pushed to `origin/main` as a fast-forward (`0ee7d36..f391c4c`) on
+`github.com:FreshMedlar/miniple-challenge`; `main...origin/main` is `0/0`
+afterwards. Nothing was force-pushed and no local commit was rewritten.
+
+**Checks performed.** `git merge-tree --write-tree main origin/main` returned a
+tree with exit 0 (conflict-free) *before* merging, and the same for
+`upstream/main`. The resulting merge changes exactly one path relative to the
+pre-merge tip `bd4f706`: the added `proposals/2026-11-30-declared-gram-distillation.md`.
+No existing file was modified, deleted or reordered, so no result, curve or
+ledger line changed meaning. `python3 -m py_compile` passed on `screening.py`,
+`model.py`, `train.py`, `scaling/train_scaled.py`, `tests/test_screening.py`.
+`pytest` is **not installed** in this working copy's interpreter
+(`python3` 3.10.8, no module named pytest, no repo venv), so `tests/` was not
+executed; the merge touched no code, so this is a gap in tooling, not evidence
+of breakage.
+
+**Why this matters scientifically.** The merged document is a *third* Track-A
+candidate and a different kind of claim from the first two: output distillation
+(KL) plus linear CKA matching against the supplied 50B checkpoint. It uses a
+teacher, which `docs/PROTOCOL.md` classes as a disclosed data condition rather
+than an architecture-only control, so its result could not be ranked against
+the reservoir or screening candidates at equal tokens. It is self-labelled
+DRAFT with G0/G1 gates unmet, no GPU allocation, and no measurements from this
+working copy — no number in it is verified here, and none was imported into
+this log.
+
+**Decision state (supersedes the 2026-11-28 snapshot above).** Three separate
+main factors now live in the repository: reservoir (code, gates not started),
+screening (code + nano pilot + LR sweep + full-budget 27× run at val CE 5.7017
+vs control 6.8108), and declared distillation (proposal only). The decisive
+next step is unchanged and unaffected by the merge: the **matched-LR control**
+(GQA at the same 27× schedule), without which the −1.11 nats cannot be
+attributed to screening rather than to the raised learning rate. Whether the
+declared-distillation proposal is in scope for the authorized budget is an open
+question for the student/advisor, and pursuing it requires its own gates,
+budget disclosure and teacher-data labelling.
+
+**Record fix made in the same commit.** `STATUS.md` and this log quoted the
+frozen control CE as `3.0082439557317873`, and the screening proposal as
+`3.008243955717873` — both typos. They now quote the canonical
+**3.0082439556717873** from `baselines/3b/validation.json`. Only the documents
+changed; the frozen reference and validation bytes are untouched.
