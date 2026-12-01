@@ -1,0 +1,22 @@
+Run: nano-screening-4m-compile-ro (--compile reduce-overhead, CUDA graphs)
+Date: 2026-12-01, RX 6600 XT (gfx1032), torch 2.9.1+rocm6.4, triton 3.5.1
+Outcome: FAILED at the first backward (step 1); no training steps logged.
+
+Traceback (most recent call last):
+  File "scaling/train_scaled.py", line 243, in main
+    loss.backward()
+RuntimeError: Error: accessing tensor output of CUDAGraphs that has been
+overwritten by a subsequent run. Stack trace: model.py line 597 forward /
+line 467 _decoder:
+  token_emb = self._cast_embedding_activation(self.token_embedding(input_ids))
+Gradient addition node due to multiple use of tensor around:.
+To prevent overwriting, clone the tensor outside of torch.compile() or call
+torch.compiler.cudagraph_mark_step_begin() before each model invocation.
+
+Diagnosis: CUDA-graph capture and replay themselves work on gfx1032/ROCm 6.4
+(this is not an arch limitation); the failure is the cudagraph-trees output
+buffer being reused across the 10-microbatch accumulation loop before
+backward consumes it, triggered by the multiply-used token-embedding output.
+Fix applied in scaling/train_scaled.py after this probe (cudagraph_mark_step_begin
+before each microbatch forward when a cudagraph compile mode is active); not
+yet exercised on a GPU. See docs/OPTIMIZATION_3090.md section 1.2 and 4 (P0).

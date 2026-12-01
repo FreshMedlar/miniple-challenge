@@ -81,6 +81,16 @@ def parse_args():
                    help="Disable the frozen reservoir bank (control arm)")
     p.add_argument("--screening", action="store_true",
                    help="Replace GQA attention with Multiscreen screening attention (see screening.py)")
+    p.add_argument("--screening-fused", action="store_true",
+                   help="With --screening: use the fused core (screening_fused.py; "
+                        "docs/OPTIMIZATION_3090.md) - same function, no [B,H,T,T] "
+                        "materialization. The eager path stays the default.")
+    p.add_argument("--compile", choices=["off", "default", "reduce-overhead", "max-autotune"],
+                   default="off",
+                   help="torch.compile the model with this Inductor mode ('off' keeps eager). "
+                        "The optimizer is built on the uncompiled model (MuonAdamW routes "
+                        "parameters by module type and raw name). Compilation happens lazily "
+                        "on the first step, so its cost is inside the run's wall time.")
     p.add_argument("--save-weights", action="store_true",
                    help="Save the final model state_dict and config to <out-dir>/model.pt")
     p.add_argument("--lr", type=float, default=6e-4)
@@ -103,7 +113,8 @@ def parse_args():
                           if args.warmup_tokens is None else args.warmup_tokens)
     if args.out_dir is None:
         if args.screening:
-            name = args.size + "-screening"
+            suffix = "-screening-fused" if args.screening_fused else "-screening"
+            name = args.size + suffix
         elif args.no_reservoir:
             name = args.size + "-control"
         else:
@@ -148,6 +159,8 @@ def main():
     preset = SIZES[args.size]
     device = choose_device(args.device)
     dtype = choose_dtype(args.dtype, device)
+    if args.screening_fused and not args.screening:
+        raise ValueError("--screening-fused requires --screening")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     torch.manual_seed(args.seed)
@@ -162,6 +175,7 @@ def main():
         attn_backend="auto", loss_backend="auto",
         reservoir_enabled=not args.no_reservoir,
         screening_enabled=args.screening,
+        screening_fused=args.screening_fused,
     )
     model = MiniPLE(cfg).to(device)
     trainable = model.num_parameters()
@@ -184,6 +198,11 @@ def main():
         momentum=0.95, ns_steps=5,
         compile_ns=device.type == "cuda",
     )
+    if args.compile != "off":
+        # Compile only after MuonAdamW has seen the raw module: the optimizer
+        # routes parameters by module type and name and reads model.cfg, all of
+        # which an OptimizedModule would hide behind the _orig_mod prefix.
+        model = torch.compile(model, mode=args.compile)
 
     train_loader = MemmapTokenLoader(
         args.train_file, args.micro_batch, args.seq_len, device, seed=args.seed)
@@ -192,12 +211,14 @@ def main():
         args.val_file, min(args.eval_sequences, 16), args.seq_len, device, seed=args.seed)
 
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu"
-    variant = ("screening" if args.screening else
+    variant = ("screening-fused" if args.screening and args.screening_fused else
+               "screening" if args.screening else
                "none" if args.no_reservoir else "oaerc")
     run_name = f"{args.size}-{variant}"
     header = {
         "run": run_name, "size": args.size, "reservoir": not args.no_reservoir,
-        "screening": args.screening,
+        "screening": args.screening, "screening_fused": args.screening_fused,
+        "compile": args.compile,
         "seed": args.seed, "device": str(device), "gpu": gpu_name,
         "torch": torch.__version__, "dtype": str(dtype),
         "tokens_per_step": tokens_per_step, "total_steps": total_steps,
@@ -213,6 +234,13 @@ def main():
 
     model.train()
     optimizer.zero_grad(set_to_none=True)
+    # Cudagraph trees overwrite graph output buffers on replay; the token
+    # embedding output is multiply-used across the grad-accum microbatches, so
+    # every invocation must start a new "step" (the fix named by PyTorch's own
+    # error in the 2026-12-01 reduce-overhead probe; docs/OPTIMIZATION_3090.md
+    # §1.2). Not yet exercised on a GPU after this change.
+    cudagraph_mode = (device.type == "cuda"
+                      and args.compile in ("reduce-overhead", "max-autotune"))
     run_start = time.perf_counter()
     window_tokens, window_start = 0, time.perf_counter()
     window_losses, tok_s_windows = [], []
@@ -225,6 +253,8 @@ def main():
 
         loss_accum = torch.zeros((), device=device, dtype=torch.float32)
         for _ in range(args.grad_accum):
+            if cudagraph_mode:
+                torch.compiler.cudagraph_mark_step_begin()
             x, y = train_loader.next_batch()
             with autocast_context(device, dtype):
                 loss = model(x, y) / args.grad_accum

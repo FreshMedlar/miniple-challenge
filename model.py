@@ -70,6 +70,11 @@ class MiniPLEConfig:
     screening_enabled: bool = False
     screening_dim_keys: int = 16
     screening_dim_values: int = 64
+    # Fused screening core (docs/OPTIMIZATION_3090.md and screening_fused.py):
+    # the same function as the eager screening path, computed without
+    # materializing [B,H,T,T] tensors. Opt-in so every existing run keeps the
+    # auditable eager path unless a run explicitly requests the fused core.
+    screening_fused: bool = False
 
     dropout: float = 0.0
     rope_base: float = 10_000.0
@@ -127,6 +132,10 @@ class MiniPLEConfig:
             raise ValueError("reservoir_enabled must be a boolean")
         if not isinstance(self.screening_enabled, bool):
             raise ValueError("screening_enabled must be a boolean")
+        if not isinstance(self.screening_fused, bool):
+            raise ValueError("screening_fused must be a boolean")
+        if self.screening_fused and not self.screening_enabled:
+            raise ValueError("screening_fused requires screening_enabled")
         if self.screening_enabled:
             if self.screening_dim_keys <= 0 or self.screening_dim_values <= 0:
                 raise ValueError("screening_dim_keys and screening_dim_values must be positive")

@@ -25,6 +25,10 @@ Design constraints encoded here:
 - No KV-cache path: the chunked generation path is not implemented for this
   candidate. Callers must use fresh-window evaluation (training, validation,
   and the fresh-window decoder); ``forward_cached`` raises through here.
+- Optional fused core (``MiniPLEConfig.screening_fused``, see
+  ``screening_fused.py`` and docs/OPTIMIZATION_3090.md): the same function
+  computed without materializing ``[B,H,T,T]`` tensors. Opt-in; the eager
+  branch in ``forward`` remains the auditable reference implementation.
 """
 from __future__ import annotations
 
@@ -33,6 +37,8 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+from screening_fused import screening_core
 
 
 def _l2norm(t: torch.Tensor) -> torch.Tensor:
@@ -64,6 +70,9 @@ class ScreeningAttention(nn.Module):
         self.dim_keys = cfg.screening_dim_keys
         self.dim_values = cfg.screening_dim_values
         self.window_threshold = float(cfg.max_seq_len)
+        # Fused core (docs/OPTIMIZATION_3090.md): identical function, no
+        # [B,H,T,T] materialization. Opt-in via MiniPLEConfig.screening_fused.
+        self.fused = bool(cfg.screening_fused)
 
         self.norm = nn.RMSNorm(cfg.d_model, eps=cfg.rms_eps)
 
@@ -132,26 +141,35 @@ class ScreeningAttention(nn.Module):
             q, k, v = (_l2norm(t_) for t_ in (q, k, v))
             q, k = self._mipe(q, k, t)
 
-            # Bounded similarity and trim-and-square relevance. relu_ is safe
-            # in place: screened's own backward needs no pre-tensor, and the
-            # ReLU gradient needs only its (surviving) output.
-            sim = torch.einsum("bhtd,bhsd->bhts", q, k)
             r = self.log_inverse_acceptance_width.exp() + 1.0  # [H]
-            screened = 1.0 - r.view(1, self.heads, 1, 1) * (1.0 - sim)
-            attn = screened.relu_().square()
+            w = self.log_window.exp()  # [H]
+            if self.fused:
+                # Fused core: computes A = sum_s relu(1 - r(1 - sim))^2 *
+                # window * v without materializing any [B,H,T,T] tensor, and
+                # saves only q/k/v and the [H] scalars for backward. The
+                # eager branch below is the auditable reference; both must
+                # agree within the tolerance recorded in the experiment log.
+                aggregated = screening_core(q, k, v, r, w)
+            else:
+                # Bounded similarity and trim-and-square relevance. relu_ is safe
+                # in place: screened's own backward needs no pre-tensor, and the
+                # ReLU gradient needs only its (surviving) output.
+                sim = torch.einsum("bhtd,bhsd->bhts", q, k)
+                screened = 1.0 - r.view(1, self.heads, 1, 1) * (1.0 - sim)
+                attn = screened.relu_().square()
 
-            # Causal cosine window over key-to-query distance d = s - t.
-            pos = torch.arange(t, device=x.device)
-            d = pos[None, :] - pos[:, None]  # [T, T]: > 0 future, <= 0 past
-            w = self.log_window.exp().view(1, self.heads, 1, 1)
-            within = (d <= 0) & (d > -w)
-            soft = torch.where(
-                within, 0.5 * (torch.cos(math.pi * d / w) + 1.0),
-                torch.zeros((), device=x.device, dtype=torch.float32),
-            )
-            attn = attn * soft.view(1, self.heads, t, t)
+                # Causal cosine window over key-to-query distance d = s - t.
+                pos = torch.arange(t, device=x.device)
+                d = pos[None, :] - pos[:, None]  # [T, T]: > 0 future, <= 0 past
+                w4 = w.view(1, self.heads, 1, 1)
+                within = (d <= 0) & (d > -w4)
+                soft = torch.where(
+                    within, 0.5 * (torch.cos(math.pi * d / w4) + 1.0),
+                    torch.zeros((), device=x.device, dtype=torch.float32),
+                )
+                attn = attn * soft.view(1, self.heads, t, t)
 
-            aggregated = torch.einsum("bhts,bhsd->bhtd", attn, v)
+                aggregated = torch.einsum("bhts,bhsd->bhtd", attn, v)
             # TanhNorm: direction-preserving norm cap on the unnormalized sum.
             norms = torch.linalg.vector_norm(aggregated, dim=-1, keepdim=True)
             aggregated = aggregated * (torch.tanh(norms) / norms.clamp_min(1e-6))

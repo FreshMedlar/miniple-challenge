@@ -299,3 +299,100 @@ deleted or reinterpreted: the reservoir's 6.7719, the screening numbers and the
 2026-12-01 merge record stand as before. The decisive next step is unchanged —
 the matched-LR control (GQA at the same 27× schedule) — and raising LR 27× is a
 recipe change that must be carried by the control before any result is reported.
+
+## 2026-12-01 — Compile benchmark on the RX 6600 XT (arms 1–3)
+
+**Setup.** Bounded timing probes of the nano screening arm (mb8×10, 163,840
+tokens/step, 24 steps = 3,932,160 tokens, seed 1337, plateau LR 1.62e-2 /
+Muon 2.16e-2, T=2048, validation only at the final step) to measure what
+torch.compile modes buy before any custom kernel work. New `--compile {off,
+default, reduce-overhead, max-autotune}` option in `scaling/train_scaled.py`
+(the optimizer is built on the raw model because MuonAdamW routes parameters
+by module type and name; the mode is recorded in the run header). Probe
+records live under `scaling/runs/timing/` — nested one level so
+`scaling/plot_runs.py` skips them.
+
+| Arm | Result |
+|---|---|
+| eager (reference) | steady **20,485 tok/s**, peak **6.24 GiB**, final val CE 6.6245 |
+| reduce-overhead (CUDA graphs) | **failed at the first backward**, no steps logged |
+| max-autotune | **not run** — see decision |
+
+- The reduce-overhead failure (verbatim record in
+  `scaling/runs/timing/nano-screening-4m-compile-ro/launch.log`):
+  `RuntimeError: accessing tensor output of CUDAGraphs that has been
+  overwritten by a subsequent run`, triggered at the multiply-used
+  token-embedding output across the 10-microbatch accumulation loop.
+  CUDA-graph capture and replay themselves work on gfx1032/ROCm 6.4 — this is
+  a trainer-pattern incompatibility, not an arch limitation. The fix named by
+  PyTorch's error message is applied to the harness
+  (`torch.compiler.cudagraph_mark_step_begin()` before each microbatch
+  forward, gated to the cudagraph compile modes); **not yet exercised on a
+  GPU** after the change.
+- Decision: max-autotune not run on the 6600 XT. It contains the same
+  CUDA-graph mode (the same failure was expected pre-fix), and Inductor warns
+  `GPU arch does not support max_autotune_gemm mode usage` on gfx1032, so the
+  extra autotuning would be largely inert here. Both arms move to the 3090
+  (plan phase P0).
+- Interpretation limits: tonight's eager arm (20,485 tok/s) is ~17% below the
+  2026-11-28 full-budget run's 24,657 tok/s on the same config —
+  cross-session throughput numbers are not comparable; the matched pair for
+  any future compile claim on this GPU is tonight's eager arm.
+- A CPU wiring smoke (`--compile default`, throwaway /tmp dir, 8 steps)
+  validated flag parsing, the header field and optimizer/compile coexistence
+  up to the compile wrap; it was killed by a 280 s shell timeout during CPU
+  compilation and not re-run (the GPU probes supersede it; nothing entered
+  the repo from it).
+
+## 2026-12-01 — 3090 optimization plan and fused screening core landed (code only, no GPU)
+
+**Plan.** `docs/OPTIMIZATION_3090.md` now contains the full design: the
+evidence (T² activation arithmetic — at the full preset an eager screening
+run retains ≈1.7 GB/layer × 18 layers of [B,H,T,T] FP32 activations, beyond
+the 3090's 24 GB, on top of the measured −14% throughput and mb16 OOM
+records; estimate to be confirmed by the P1 probe), the kernel design
+(FlashAttention-style tiling **without** online statistics because the
+aggregation is an unnormalized sum; exact window-band tile skipping from the
+learned per-head w; tf32 dots on Ampere / ieee on RDNA2 to match each arch's
+eager numerics; deterministic no-atomics backward with key-block-owned
+dk/dv and torch-reduced scalar partials), phases P0–P5 with gates and
+negative-result rules, binding verification/disclosure rules, and a risk
+register.
+
+**Code.**
+- `screening_fused.py`: `screening_core_reference` /
+  `screening_core_backward_reference` (tile-decomposed forward and
+  hand-derived backward — the executable kernel spec, deterministic pure
+  PyTorch), `ScreeningCoreFunction` (autograd function that saves only
+  q̂/k̂/v̂ and the [H] scalars — nothing quadratic — and recomputes relevance
+  tiles in backward), and Triton forward, backward-dq and backward-dkv
+  kernels (written, **not yet executed on any GPU**; backend default
+  "torch", Triton behind explicit opt-in).
+- `model.py`: `MiniPLEConfig.screening_fused` (default False; validation
+  requires screening_enabled; JSON round-trip compatible — pre-fused
+  checkpoints restore to eager). `screening.py` dispatches to the fused core
+  when enabled; the eager branch is byte-for-byte the same math and remains
+  the reference.
+- `train.py --screening-fused` with the same resume-mismatch guard as
+  `--screening`; `scaling/train_scaled.py --screening-fused` (+ header field,
+  `-fused` out-dir suffix).
+
+**Verification (CPU only — no GPU was used for the fused code).** New
+`tests/test_screening_fused.py` (18 tests; suite total **70 passed**):
+reference forward == materialized einsum core (rtol 1e-5) including band
+edge cases (w = 3, 37, beyond T); hand backward == autograd for all of
+dq/dk/dv/dr/dw; fused module == eager module in forward and on every
+parameter gradient; causality; learned-window reach; bitwise determinism;
+config validation and round-trip; model-level zero-init equality with the
+eager screening model; MuonAdamW group coverage. The tests caught a real bug
+on first run — the backward accumulations were missing the `[b, h]` index and
+silently broadcast across heads/batches (invisible at b=h=1, which is why
+the first single-head debug case passed); fixed and re-verified. The Triton
+path has **no verification yet**; plan phases P2/P3 on the 3090 are mandatory
+before any number derived from it is reported.
+
+**Decision.** Preparation for the 3090 session is complete: P0 (compile arms
+with the cudagraph fix), P1 (eager-VRAM probe at the full preset), P2/P3
+(Triton forward/backward equivalence), P4 (matched throughput pair). The
+fused path stays opt-in and default-off everywhere until P2–P4 pass; the
+eager path remains the only verified implementation.

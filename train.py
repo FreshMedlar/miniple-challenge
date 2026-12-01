@@ -232,6 +232,12 @@ def parse_args():
              "(Track-A candidate; Nakanishi, arXiv:2604.01178; see screening.py). "
              "Off by default: the supplied baseline recipe is unchanged.",
     )
+    p.add_argument(
+        "--screening-fused", action="store_true",
+        help="Use the fused screening core (screening_fused.py; docs/OPTIMIZATION_3090.md) "
+             "instead of the eager quadratic path: same function, no [B,H,T,T] "
+             "materialization. Requires --screening. Off by default.",
+    )
     p.add_argument("--resume", type=Path, default=None)
     return p.parse_args()
 
@@ -528,6 +534,7 @@ def main():
         cfg = MiniPLEConfig(
             vocab_size=vocab_size, max_seq_len=args.seq_len,
             reservoir_enabled=args.reservoir, screening_enabled=args.screening,
+            screening_fused=args.screening_fused,
         )
     if cfg.reservoir_enabled != args.reservoir:
         raise ValueError(
@@ -536,6 +543,11 @@ def main():
     if cfg.screening_enabled != args.screening:
         raise ValueError(
             "Resume screening mismatch: keep --screening unchanged when resuming or branching"
+        )
+    if cfg.screening_fused != args.screening_fused:
+        raise ValueError(
+            "Resume screening-fused mismatch: keep --screening-fused unchanged "
+            "when resuming or branching"
         )
     cfg.attn_backend = args.attn
     cfg.loss_backend = args.loss_backend
@@ -568,7 +580,8 @@ def main():
     if cfg.screening_enabled:
         print(
             f"attention kind: screening (Multiscreen; "
-            f"dim_keys={cfg.screening_dim_keys}, dim_values={cfg.screening_dim_values})"
+            f"dim_keys={cfg.screening_dim_keys}, dim_values={cfg.screening_dim_values}; "
+            f"core={'fused' if cfg.screening_fused else 'eager'})"
         )
     print(f"attention windows: local={cfg.local_window}; global/context={cfg.max_seq_len}")
     print(f"learned attention sinks: {cfg.n_layers * cfg.n_heads} (one logit per head)")
