@@ -116,9 +116,6 @@ class KVGenerator:
             raise ValueError("Prompt plus generated tokens must fit max_seq_len")
         self.prepare()
         self.lengths.zero_()
-        # Every generated sequence restarts the frozen reservoir from h0 = 0,
-        # matching the per-window semantics the model was trained with.
-        self.model.reset_reservoir_carry(self.batch_size, self.token.device)
         # Bound temporary activations separately from the persistent KV cache.
         for offset in range(0, input_ids.shape[1], self.prefill_chunk_size):
             chunk = input_ids[:, offset:offset + self.prefill_chunk_size].contiguous()

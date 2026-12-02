@@ -1,12 +1,12 @@
 """Scaled-down MiniPLE pilot trainer for local performance prediction.
 
 Trains the same architecture family as the course baseline — MiniPLE blocks
-with learned attention sinks and the optional frozen reservoir candidate — at
+with learned attention sinks — at
 reduced width/depth, on a small real Ultra-FineWeb pilot stream, evaluating
 full-vocabulary CE on the frozen validation stream (read-only).
 
 Purpose of this folder (see scaling/README.md):
-  1. verify the candidate (and its no-reservoir control) trains stably,
+  1. verify the candidate and its control train stably,
   2. measure throughput and VRAM as a function of model size on the local GPU,
   3. fit those measurements to predict the cost of the full 147.4M run before
      renting the final GPU.
@@ -77,8 +77,6 @@ def parse_args():
     p.add_argument("--seq-len", type=int, default=2048)
     p.add_argument("--warmup-tokens", type=int, default=None,
                    help="Default: max(500k, 1%% of the run)")
-    p.add_argument("--no-reservoir", action="store_true",
-                   help="Disable the frozen reservoir bank (control arm)")
     p.add_argument("--screening", action="store_true",
                    help="Replace GQA attention with Multiscreen screening attention (see screening.py)")
     p.add_argument("--screening-fused", action="store_true",
@@ -115,13 +113,9 @@ def parse_args():
         if args.screening:
             suffix = "-screening-fused" if args.screening_fused else "-screening"
             name = args.size + suffix
-        elif args.no_reservoir:
-            name = args.size + "-control"
         else:
-            # Keep the "-oaerc" suffix: it names the orthogonal/log-leak bank
-            # construction and keeps new runs distinct from the historical
-            # Gaussian-bank run directories (e.g. scaling/runs/nano).
-            name = args.size + "-oaerc"
+            # Non-screening runs are the GQA control arm.
+            name = args.size + "-control"
         args.out_dir = Path("scaling/runs") / name
     return args
 
@@ -173,7 +167,6 @@ def main():
         n_heads=preset["n_heads"], n_kv_heads=preset["n_kv_heads"],
         attention_pattern=preset["attention_pattern"], ple_dim=preset["ple_dim"],
         attn_backend="auto", loss_backend="auto",
-        reservoir_enabled=not args.no_reservoir,
         screening_enabled=args.screening,
         screening_fused=args.screening_fused,
     )
@@ -212,11 +205,10 @@ def main():
 
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu"
     variant = ("screening-fused" if args.screening and args.screening_fused else
-               "screening" if args.screening else
-               "none" if args.no_reservoir else "oaerc")
+               "screening" if args.screening else "none")
     run_name = f"{args.size}-{variant}"
     header = {
-        "run": run_name, "size": args.size, "reservoir": not args.no_reservoir,
+        "run": run_name, "size": args.size,
         "screening": args.screening, "screening_fused": args.screening_fused,
         "compile": args.compile,
         "seed": args.seed, "device": str(device), "gpu": gpu_name,

@@ -1,0 +1,46 @@
+{
+  "probe": "P2/P3 screening core equivalence",
+  "shape": {
+    "b": 1,
+    "h": 8,
+    "t": 2048,
+    "dk": 16,
+    "dv": 64
+  },
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "torch": "2.8.0+cu128",
+  "seed": 1337,
+  "backend_b": "triton",
+  "self_check": false,
+  "forward": {
+    "max_abs_err": 0.0014572739601135254,
+    "rel_err": 0.005047043673886127,
+    "max_abs_value": 0.2887381315231323
+  },
+  "backward": {
+    "rel_err": {
+      "dq": 0.007227703533076107,
+      "dk": 0.008629387304373463,
+      "dv": 0.006671225271565202,
+      "dr": 0.0036603203434729136,
+      "dw": 0.005200443014225841
+    },
+    "worst": 0.008629387304373463,
+    "tolerance": 0.0001
+  },
+  "deterministic": true,
+  "flips": {
+    "precision": "tf32",
+    "flips_all_positions": 339,
+    "flips_in_band": 75,
+    "in_band_positions": 12194304,
+    "note": "proxy: reference formula with mantissa-rounded inputs; the kernel does not export c"
+  },
+  "status": "gate_failed",
+  "gates": {
+    "forward": false,
+    "backward": false,
+    "deterministic": true
+  }
+}

@@ -12,8 +12,8 @@ Design constraints encoded here:
 
 - Causal, per-row independent, and a pure function of the layer input: no
   carried state, no cross-batch interaction, deterministic evaluation.
-- The similarity/threshold/window core runs in FP32 with autocast disabled
-  (same policy as the frozen reservoir scan): threshold decisions must not
+- The similarity/threshold/window core runs in FP32 with autocast disabled:
+  threshold decisions must not
   flip with BF16 rounding, and the scored path must behave identically in
   training and the frozen BF16 evaluation.
 - Plain ReLU-squared relevance (no SUGAR B-SiLU straight-through estimator):

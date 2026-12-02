@@ -34,7 +34,7 @@ def tiny_config(**overrides):
         vocab_size=32, max_seq_len=64, n_layers=2, d_model=16, d_ff=32,
         n_heads=2, n_kv_heads=1, head_dim=8, local_window=8,
         attention_pattern="GL", ple_dim=4, attn_backend="sdpa",
-        loss_backend="chunked", reservoir_enabled=False,
+        loss_backend="chunked",
         screening_dim_keys=4, screening_dim_values=8,
     )
     base.update(overrides)
