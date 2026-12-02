@@ -99,9 +99,12 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
   placement in `main()` has not executed, because that path needs a GPU and
   prepared data. `scripts/harvest_run.sh` has only been run against a local
   fake run directory, not against a real ssh host.
-- `train.py` is now modified relative to the source the 3B control ran, so any
-  run from this revision is a disclosed software difference (an added
-  checkpoint write, no change to the training math).
+- `train.py` is now modified relative to the source the 3B control ran (diff:
+  commit `3c3a26c`), so any run from this revision is a disclosed software
+  difference. Editing the trainer is allowed (`docs/SETUP.md:119`,
+  `AGENTS.md:28`); the change adds a checkpoint write and a log line, no change
+  to the math, but its cost is inside the timed region for a Track-C
+  comparison.
 - Throughput comparisons are valid only within a same-session matched pair:
   the 2026-12-01 eager probe ran 20,485 tok/s where the 2026-11-28 full-budget
   run recorded 24,657 tok/s — different sessions, not comparable.

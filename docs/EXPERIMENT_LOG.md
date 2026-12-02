@@ -600,7 +600,13 @@ it is unexecuted; the harvest script's remote branch (ssh env capture) is
 unexecuted too. Both are first checks of the rented session.
 
 **Disclosure.** `train.py` now differs from the revision the 3B control ran
-(`ab78ea3`). The change adds a checkpoint write and a log line; it does not
-alter the model, the schedule, the data order, the loss or the optimizer, so no
-number changes — but any run from this revision is a software difference to
-state in the report.
+(`ab78ea3`); the diff is commit `3c3a26c`, and editing the trainer is explicitly
+allowed by `docs/SETUP.md:119` and `AGENTS.md:28` (and required by
+`docs/PROTOCOL.md:48` for tracks that need a different save policy). The change
+adds a checkpoint write and a log line; it does not alter the model, the
+schedule, the data order, the loss, the normalization or the optimizer, so no
+score changes. Two consequences to state anyway: (1) any run from this revision
+is a software difference versus the supplied control; (2) for a Track-C time
+comparison the `init.pt` write sits inside the timed region, so the matched
+reference must carry the same save policy or the delta must be disclosed
+(`docs/PROTOCOL.md:48`).
