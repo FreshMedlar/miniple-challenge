@@ -171,3 +171,60 @@ non-viable), and rebuilding the pilot stream on the box from Hugging Face with
 different shuffle bytes, so it buys no comparability either). If the student
 later gets the pilot bytes up from a faster network, the command is
 `rsync -az -e "ssh -p <port>" data/ultrafineweb_pilot root@<host>:/workspace/miniple-challenge/data/`.
+
+---
+
+## 7b. Correction — the right way to get the pilot stream on the box
+
+**The upload attempt above was a mistake in route, not just in outcome.** The
+stream should never cross the student's uplink: it is a deterministic function
+of pinned data revisions plus seeds, so it is *rebuilt* on the instance using
+the instance's own (fast) download, and then verified byte-for-byte against the
+student's local copy. Treat this as the preferred method and the upload as the
+last resort.
+
+The exact recipe is recorded in the local `data/ultrafineweb_pilot/metadata.json`
+(read it, do not guess): `stage1_tokens=200000000`, `decay_tokens=20000000`,
+`mix_start_tokens=180000000`, `val_tokens=5000000`, `seed=1337`, with the
+default pinned `l2_revision=02c85641e3d19a854be2e09139c25adaa9518063` and
+`l3_revision=bc3b1ba986fcaef6871b9790a413b16267c2de0f`, `shuffle-buffer 20000`,
+`encode-batch-size 128`, `datasets==5.0.1` from the venv.
+
+```bash
+cd /workspace/miniple-challenge && source .venv/bin/activate
+python -u prepare_data.py --out-dir data/ultrafineweb_pilot \
+  --stage1-tokens 200000000 --decay-tokens 20000000 \
+  --mix-start-tokens 180000000 --val-tokens 5000000 --seed 1337 \
+  --validation-reference baselines/validation/val_l2.bin \
+  --tokenizer-json baselines/validation/tokenizer.json
+```
+
+**Then prove it, do not assume it.** The expected SHA256 of the student's local
+files (2026-12-02) is:
+
+```
+b2492f8ff6416904f27edbe814b07ec6e974b7e0e47dbe611981855dd182b42d  decay_l2.bin
+abb59095534e3bc3426416773c578598f7f4aaece08abb854992c2d258b63066  decay_l3_qa.bin
+af3108ab2cdbf4c4115671696f3c901b77f1163c0f05dc069592b43ccf277e26  decay_l3_style.bin
+e81ba80c407343565c75a2b648c24a5936cb4b1c31d78d9031a4e36665e7bee4  stage1_l2.bin
+cd9b0e5cbf20e45922905d249a1dfe397d66abe886aa622d2632eaeb604e81a8  val_l2.bin
+```
+
+`sha256sum` the rebuilt files on the instance and compare. **Equal hashes** →
+the earlier pilot numbers stay comparable and P0–P4 can run on the pilot stream
+with no disclosure needed. **Different hashes** → do not silently use them: the
+`datasets` version or a source revision changed, so either fix the environment
+until they match, or run the probes on the rebuilt stream and label every
+number as a different-data run.
+
+Cost to budget: preparation is CPU/network. The reference record spent
+8114 s successful preparation (plus 6299 s on two failures) on a course
+machine; this instance has 80 vCPU, so measure the rate early rather than
+assuming. It belongs *outside* the GPU timer, and `/workspace` is not a volume,
+so nothing survives a destroy.
+
+Provisioning state left for the next agent: `nohup bash
+/workspace/vast_provision.sh > /workspace/provision.log` was still inside
+`scripts/install.sh` (pip installing torch and friends) when this note was
+written. Nothing else was started on the instance; no probe has run and no
+harvest exists yet.
