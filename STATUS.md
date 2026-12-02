@@ -1,7 +1,8 @@
 # STATUS — read this first
 
-Last updated: 2026-12-01 (after the compile benchmark and landing the 3090
-optimization plan + fused-core code). Keep this file short and current: update
+Last updated: 2026-12-02 (after writing the 3090 rental spec, the vast
+template and the provisioning script — `docs/VAST_3090.md`). Keep this file
+short and current: update
 it whenever a run finishes, a decision is made, or the next step changes. Full
 history and reasoning: `docs/EXPERIMENT_LOG.md`.
 
@@ -28,6 +29,14 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
   desktop RX 6600 XT 8 GB (not the course's RTX 3090; supplied timings do not
   transfer). Baseline control CE **3.0082439556717873** at 2,999,910,400 tokens
   (usable unchanged only if the four training-stream SHA256s verify).
+- Card access: a **rented RTX 3090 on vast.ai** is the working plan for the
+  P0–P4 probes. Rental settings, sizing and launch shapes are in
+  `docs/VAST_3090.md`: 1× RTX 3090 24 GB, exclusive and on-demand (≥12 h),
+  Python 3.12 with torch 2.8.0/cu128 and the cp312 flash-attn wheel, ≥60 GB
+  disk. Template scaffolding: `scripts/vast_template.sh` (dry run unless
+  `--apply`) and `scripts/vast_provision.sh` (clone + pinned install + CPU
+  checks, no training). Nothing has been rented or run there yet, and none of
+  it implies a 3B allocation.
 - `main` is level with `origin/main` (2026-12-01, after recording this focus
   decision).
 - Weights are saved under `scaling/runs/*/model.pt` — gitignored, never push.
@@ -51,9 +60,12 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
    tested and the sweep never turned over.
 3. Second seed of control vs winner for a noise floor before scaling up.
 4. 3090 session when the card is available (plan phases P0–P4 in
-   `docs/OPTIMIZATION_3090.md`): compile arms + the cudagraph fix check, the
+   `docs/OPTIMIZATION_3090.md`; rental settings, bootstrap, P0–P4 commands in
+   `docs/VAST_3090.md` §7–§8): compile arms + the cudagraph fix check, the
    eager-VRAM probe at the full preset, Triton forward/backward equivalence,
-   then the matched throughput pair.
+   then the matched throughput pair. The `scp`/`rsync`'d 439 MB pilot stream is
+   NOT in git and must be copied to the box; run all phases in one
+   uninterrupted session so the matched pairs stay valid.
 5. Add a KV-cache decoding path, since `screening.py` raises on cached
    generation and the benchmarks need it.
 6. Ask the professor for full-run allocation on the screening candidate, with
@@ -70,6 +82,14 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
 - The fused core's Triton kernels are **GPU-unverified**; no reported number
   may come from them until the plan's P2/P3 equivalence gates pass on the
   3090.
+- The vast template and `scripts/vast_provision.sh` are **untested on a real
+  instance**: only the dry run and a local CPU flow (stub `.venv`, no GPU, no
+  network install) have run. The image tag and offer filter come from the
+  vendor's published docs, not from a rental we performed.
+- `scripts/probe_screening_core.py` (the P2/P3 harness) is **CPU-validated
+  only**: its Triton branch has not run anywhere, and its flip count is a
+  proxy computed from mantissa-rounded inputs, not a counter inside the
+  kernel.
 - Throughput comparisons are valid only within a same-session matched pair:
   the 2026-12-01 eager probe ran 20,485 tok/s where the 2026-11-28 full-budget
   run recorded 24,657 tok/s — different sessions, not comparable.

@@ -396,3 +396,158 @@ with the cudagraph fix), P1 (eager-VRAM probe at the full preset), P2/P3
 (Triton forward/backward equivalence), P4 (matched throughput pair). The
 fused path stays opt-in and default-off everywhere until P2–P4 pass; the
 eager path remains the only verified implementation.
+
+## 2026-12-02 — 3090 rental spec written (`docs/VAST_3090.md`)
+
+**No GPU was used and no run was started in this entry.**
+
+**What changed.** New `docs/VAST_3090.md`: the settings needed to rent a
+single RTX 3090 on vast.ai, derived from the repo's own install and launch
+requirements, plus the per-phase launch shapes for P0–P4 and the recording
+rules that apply on a rented host. `STATUS.md` points at it from the
+situation, the next-step list and the card-access bullet.
+
+**Sources used, not re-measured.** `README.md` (one 3090, 24 GB);
+`scripts/install.sh` (Linux x86_64, Python 3.12 asserted, `torch==2.8.0`
+cu128, flash-attn `2.8.3.post1` cp312/cxx11abiTRUE wheel, liger 0.8.4,
+einops 0.8.2); `requirements.txt` (`datasets==5.0.1`); `docs/SETUP.md` §1–§4
+(disk guidance, toolkit fallback for building flash-attn, preparation order);
+`scripts/train.sh` (GPU-UUID pinning, wait-while-busy, 4 OMP / 4 compile
+threads, `--compile-mode max-autotune-no-cudagraphs`, micro-batch 20 ×
+accum 4); `docs/BASELINE.md` (38103.960 s reference wall time, 14413.765 s
+preparation); `docs/PROTOCOL.md` (uninterrupted-run preference, the
+must-record list); `docs/OPTIMIZATION_3090.md` §4 (phase gates).
+
+**Reasoning and limits.** The rental fields are inferences from those
+requirements: driver ≥ 570.26 preferred and ≥ 525.60.13 as the
+minor-version-compatibility floor, ≥ 60 GB disk, ≥ 32 GB RAM, ≥ 8 vCPU, and
+on-demand rather than bid. They are labelled *(extrapolated)* in the document
+because no repo file states them and no instance has been tested. The 12 h
+duration floor comes from the reference 10.6 h run plus the fact that P0–P4
+need same-session matched pairs, so splitting them across two rentals
+invalidates the throughput comparison. Two gaps remain open: P2's forward-only
+probe harness still has to be written (the backend is per-call;
+`SCREENING_CORE_BACKEND` switches forward and backward together), and the
+rental does not imply any 3B allocation — P5 still requires the professor's
+approval.
+
+## 2026-12-02 — Custom vast.ai template scaffolding (`scripts/vast_*.sh`)
+
+**No GPU, no rental, no instance and no template were created in this entry.**
+
+**What changed.** Two new scripts, both covered by
+`scripts/check_starter.py`'s `bash -n` sweep (they live flat in `scripts/`,
+like the existing launchers):
+
+- `scripts/vast_template.sh` — prints, or with `--apply` creates, a vast
+  template that pins the settings derived in `docs/VAST_3090.md`: image
+  `vastai/base-image:cuda-12.8.1-cudnn-devel-ubuntu24.04-py312-2026-11-20`
+  (CUDA 12.8 devel + cuDNN + Python 3.12 + `/venv/main`, layers that vast
+  hosts already cache), SSH + `--direct`, 80 GB disk, and the offer filter
+  `gpu_name=RTX_3090 num_gpus=1 gpu_ram>=23 cpu_ram>=32 cpu_cores>=8
+  disk_space>=60 cuda_vers>=12.8 inet_down>=100 duration>=2 rentable=True
+  rented=False reliability>=0.98 verified=True`. Dry run is the default; it
+  never rents.
+- `scripts/vast_provision.sh` — idempotent first-boot provisioning: clone (or
+  reuse) the repo, select a Python 3.12 interpreter (`/venv/main/bin/python`,
+  then `python3.12`, then `apt-get install`), run the repo's own
+  `scripts/install.sh`, then `check_starter.py`, `verify_artifacts.py
+  --checkpoints none` and the CPU unit tests, and report
+  torch/CUDA/GPU/BF16. `PREPARE_DATA=1` opts into corpus preparation; it never
+  trains.
+
+**Vendor facts checked, not assumed.** The template CLI field list and the
+offer-filter field/operator syntax come from
+`docs.vast.ai/cli/reference/create-template.md` and
+`docs.vast.ai/cli/reference/search-offers.md` (fields `cuda_vers`,
+`duration`, `rentable`, `rented`, `verified`, `reliability`, `cpu_ram`,
+`cpu_cores`, `disk_space`, `gpu_ram`, `gpu_name=RTX_3090`). The base image's
+Python-per-tag mapping, `PROVISIONING_SCRIPT`/`PROVISIONING_MANIFEST` boot
+hooks, `/venv/main`, the `user` UID 1001 account and the layer-caching
+rationale come from the `vast-ai/base-image` README. Both image tags
+(`…-py312` and `…-py312-2026-11-20`) were confirmed present on Docker Hub via
+its tags API, so the pinned date is real rather than invented.
+
+**Verification actually performed.** `bash -n` on both scripts;
+`python3 scripts/check_starter.py` passes (20 Python files + shell syntax,
+including the two new scripts); `scripts/vast_template.sh` dry run prints the
+expected command and rejects a non-https provisioning URL with exit 2; and
+`scripts/vast_provision.sh` was exercised end-to-end on this desktop against a
+throwaway clone with a stub `.venv` and `PYTHON_BIN` pointing at the local
+3.12 interpreter — it walked repo-detect → interpreter-select → venv-skip →
+`check_starter.py` PASS → `verify_artifacts.py` PASS → non-fatal version report,
+and exited 1 with `FAILED: CPU tests failed` when the tests were forced to run
+without torch (correct failure propagation).
+
+That test found a real bug, now fixed: the post-install checks and unit tests
+were being run with the *base-image* interpreter instead of `.venv/bin/python`,
+so on a real host the tests would have failed on missing torch even after a
+successful install. The script now asserts `.venv/bin/python` exists and uses
+it for every post-install step; the version report is deliberately non-fatal.
+
+**Limits.** Nothing here has run on a real instance: the image tag, the search
+filter and the `PROVISIONING_SCRIPT` URL flow are vendor-documented but
+unproven for us, and the provisioning path additionally requires a publicly
+fetchable copy of the script (mode B in the doc avoids publishing anything).
+Template creation is an account side effect and needs
+`--apply` plus `vastai set api-key`; no key is stored in the repo. Still no 3B
+allocation: P5 is unchanged.
+
+### 2026-12-02 — correction: console field mapping, and boot mode B was wrong
+
+Checking the console flow against `docs.vast.ai/guides/templates/template-settings.md`
+exposed an error in the text added above: it told the reader to clone upstream
+`v1.1.0` and then run `scripts/vast_provision.sh` from that checkout, but those
+scripts are new and uncommitted here, so upstream does not contain them. The
+section now lists four accurate modes — platform `PROVISIONING_SCRIPT` URL,
+`scp` one script and run it (works with an uncommitted tree), On-start Script
+two-liner (needs a pushed branch), and manual clone (needs a ref that has the
+scripts) — and adds the console field mapping (`Image Path:Tag`, `Docker
+Options` accepting only ports/env vars, `Environment Variables`, `Select Launch
+Mode`, `On-start Script`, `Extra Filters`, `Disk Space`) plus why "Interactive
+shell server, SSH" is the right launch mode and "docker ENTRYPOINT" is not.
+
+## 2026-12-02 — P2/P3 equivalence harness (`scripts/probe_screening_core.py`)
+
+**No GPU was used.** This closes the gap the previous entry listed as open:
+the forward-only probe harness the plan's P2/P3 gates need.
+
+**What it does.** Compares two backends of `screening_fused.screening_core` on
+identical inputs and applies the plan's gates: relative max absolute error of
+`A` (≤ 1e-5), per-input gradient relative error for dq/dk/dv/dr/dw (≤ 1e-4),
+a bitwise-identical repeat run (determinism), and a threshold-flip count.
+`--backend triton` is the real probe (CUDA only); `--self-check` compares the
+autograd Function against the materialized eager core on CPU, which validates
+the harness itself. Exit codes: 0 pass, 1 environment, 3 investigate (flips),
+4 gate missed. Records are JSON, so a probe lands directly in
+`scaling/runs/timing/<name>/probe.json`. Tolerances are overridable
+(`--forward-tol`, `--backward-tol`) for investigation runs.
+
+**CPU measurements (this desktop, torch 2.14.1+cpu, seed 1337).**
+Self-check at the default shape (b1 h2 t512 dk16 dv64): forward relative
+error **1.02e-07**, worst gradient **5.5e-07**, `STATUS: pass`. Self-check at
+the full preset core shape (b1 h8 t2048 dk16 dv64): forward **1.03e-07**,
+worst gradient **2.96e-07** (dw), `STATUS: pass` — so the tiled reference and
+the autograd Function agree to ~1e-7 at the shape the 3090 session will use.
+
+**Flip proxy, and why it is only a bound.** The kernel keeps `c` in registers
+and exports nothing, so the harness recomputes `sim` twice from the reference
+formula — FP32, and with both operands' mantissas rounded to 10 bits (TF32) —
+and counts sign changes of `c = 1 − r(1 − sim)`. At the full preset that gives
+**339 flips overall, 75 in-band, of 12.19 M in-band positions**. That is the
+FP32 → TF32 sensitivity, not the P2 number: the real P2 comparison is TF32
+Triton vs TF32 eager (`float32_matmul_precision("high")` is already set on
+Ampere), so its flip count should be much smaller. The plan's "expected 0"
+applies to that comparison; the proxy bounds what precision alone can move.
+
+**Verification performed.** `python3 scripts/check_starter.py` passes with the
+new script; `--self-check` passes at both shapes (above); `--backend triton
+--device cpu` exits 1 with `RuntimeError: triton screening backend requires
+CUDA and the triton package` and writes that into the JSON record; and a
+deliberately impossible `--forward-tol 1e-9` run exits 4 with
+`STATUS: gate_failed`, exercising the failure path.
+
+**Limits.** The Triton branch, the CUDA device path and the real flip count are
+all unexecuted — they are the point of the rented session. The runbook for that
+session (P0 → P1 → P2/P3 → P4, with the 439 MB pilot stream that `/data/`
+gitignores) is `docs/VAST_3090.md` §8.
