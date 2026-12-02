@@ -610,3 +610,52 @@ is a software difference versus the supplied control; (2) for a Track-C time
 comparison the `init.pt` write sits inside the timed region, so the matched
 reference must carry the same save policy or the delta must be disclosed
 (`docs/PROTOCOL.md:48`).
+
+## 2026-12-02 — First rental: instance up, sshd dead, no session
+
+**No GPU work was done.** Instance `63703410` (`58.243.208.64`) was rented from
+the custom template (image `vastai/base-image:cuda-12.8.1-cudnn-devel-
+ubuntu24.04-py312-2026-11-20`, SSH mode, disk 60 GB) and came up with a
+container whose supervisor stack was healthy but whose SSH daemon never
+listened. The session therefore did not start: nothing was installed, no data
+was transferred and no probe ran.
+
+**What was measured.** The instance card's external mappings, probed directly:
+
+| External port → container | Result |
+|---|---|
+| 42107 → 22 (ssh) | refused, ~280 ms |
+| 42028 → 1111 (portal) | open |
+| 42081 → 6006 (Tensorboard) | open |
+| 42069 → 8384 (Syncthing) | open |
+| 42149 → 8080 (Jupyter) | refused (expected under `--ssh`) |
+| 42093 → 10100, 42015 → 10200 | refused |
+
+`ping` to the host succeeded (260 ms RTT, no loss) and
+`curl -sSI http://58.243.208.64:42028/` returned `HTTP/1.1 401` from Caddy with
+Basic auth. So the machine is alive, the container booted, the base image's
+supervisor services are running, and only vast's SSH setup is missing. This is
+not a key, firewall or template-syntax failure.
+
+**One diagnostic error, recorded so it is not repeated.** The first probes hit
+`1111` and `8080` *on the host* and reported "everything refused", which looked
+like a dead instance. Those are container-side numbers; the reachable ports are
+the ones in the card's mapping list. The check that resolved it was probing the
+external ports listed by vast.
+
+**Key check (inconclusive by design).** `~/.ssh/id_ed25519` exists, is
+passphrase-free (usable under `BatchMode`) and authenticates to GitHub as
+`FreshMedlar`, so the pair is valid; `id_rsa` is also present. Whether it is
+registered in the vast account could not be tested because SSH never reached
+the auth phase. Registration is a prerequisite the student confirmed by hand.
+
+**Decision.** Fix order, in `docs/VAST_3090.md` §10: restart once (the SSH setup
+races the base-image `entrypoint.sh` onstart); if port 22 is still refused,
+recreate with Launch mode "Jupyter-python notebook + SSH" on the same image tag;
+if that also fails, take a different host. Stop rather than leave running while
+waiting, since an idle 3090 with no shell produces nothing.
+
+**Still unverified on hardware** (unchanged by this attempt): the provisioning
+script on a real instance, the remote env capture in `harvest_run.sh`, the
+`init.pt` write inside `train.py`'s `main()`, and the Triton branch of
+`scripts/probe_screening_core.py`.

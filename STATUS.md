@@ -30,7 +30,10 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
   transfer). Baseline control CE **3.0082439556717873** at 2,999,910,400 tokens
   (usable unchanged only if the four training-stream SHA256s verify).
 - Card access: a **rented RTX 3090 on vast.ai** is the working plan for the
-  P0–P4 probes. Rental settings, sizing and launch shapes are in
+  P0–P4 probes. First rental (2026-12-02, instance `63703410`) came up with its
+  container healthy but **sshd never listening** (portal/Tensorboard/Syncthing
+  open, port → 22 refused); nothing was installed, no data transferred, no GPU
+  used. Diagnosis and the fix order are `docs/VAST_3090.md` §10. Rental settings, sizing and launch shapes are in
   `docs/VAST_3090.md`: 1× RTX 3090 24 GB, exclusive and on-demand (≥12 h),
   Python 3.12 with torch 2.8.0/cu128 and the cp312 flash-attn wheel, ≥60 GB
   disk. Template scaffolding: `scripts/vast_template.sh` (dry run unless
@@ -99,6 +102,10 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
   placement in `main()` has not executed, because that path needs a GPU and
   prepared data. `scripts/harvest_run.sh` has only been run against a local
   fake run directory, not against a real ssh host.
+- The first rental produced no usable session, so every GPU-side claim in
+  `docs/VAST_3090.md` is still untested on hardware: `vast_provision.sh`,
+  `harvest_run.sh`'s remote branch, `init.pt` in `main()`, and the Triton
+  branch of the P2/P3 harness.
 - `train.py` is now modified relative to the source the 3B control ran (diff:
   commit `3c3a26c`), so any run from this revision is a disclosed software
   difference. Editing the trainer is allowed (`docs/SETUP.md:119`,
