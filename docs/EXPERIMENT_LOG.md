@@ -659,3 +659,123 @@ waiting, since an idle 3090 with no shell produces nothing.
 script on a real instance, the remote env capture in `harvest_run.sh`, the
 `init.pt` write inside `train.py`'s `main()`, and the Triton branch of
 `scripts/probe_screening_core.py`.
+
+## 2026-12-02 — Second rental (instance `63706103`): fused core verified on GPU, nano screening trains stably
+
+**Scope set by the student before the session:** run the *nano* screening
+model with the single optimization intended for the final big training — the
+fused Triton screening core — as a stability check and a rehearsal for the
+next rental. No full-preset ladder, no loss claims, no reservoir work. The
+objective was operations as much as science: learn what the next vast.ai
+instance needs so it loses no time.
+
+**Provisioning (first real `vast_provision.sh` run).** Instance `63706103`
+(RTX 3090, 80 vCPU, 60 GB overlay; launch mode Jupyter+SSH — the mode that
+worked; the first rental's SSH-only mode never produced an sshd). Clone plus
+pinned install finished in ~12 min and the reference checks passed, but the
+CPU-test gate failed: 3 failures in `test_reservoir` on the box's
+torch 2.8.0+cu128 (they pass on the local 2.14.1+cpu). Reservoir is the
+inactive candidate, so per the student's instruction the failures were
+recorded as an environment note and not debugged; all 29 screening/fused
+tests pass on the box. Tooling gap found: `vast_provision.sh:93` pipes the
+unittest output through `tail -5`, so failure details never reach
+`provision.log` — rerun `python -m unittest discover -s tests` directly.
+
+**Environment pin.** Before preparing data, the venv was pinned to the
+recorded preparation versions (numpy 2.2.6, tokenizers 0.23.2, pyarrow 24.0.0,
+fsspec 2026.4.0; datasets 5.0.1, torch 2.8.0+cu128), matching
+`data/ultrafineweb_pilot/metadata.json`.
+
+**Data: the rebuild-on-box route, executed and measured.** The pilot stream
+was rebuilt *on the instance* over its own internet (§7b recipe, seed 1337,
+pinned revisions): ~600k tokens/s, ~15 min wall including downloads — vs
+8114 s in the reference record. SHA256 against the student's local stream:
+`stage1_l2.bin` and `val_l2.bin` verified **equal before the run launched**;
+after the run, `decay_l2.bin` and `decay_l3_qa.bin` also verified equal.
+`decay_l3_style.bin` was 0 bytes when the session ended: the L3 parquet
+fetches hit repeated `SSL: UNEXPECTED_EOF` retries on the box's egress, and
+the final relaunch died mid-flight. The nano run consumed only
+`stage1_l2.bin` plus the frozen validation stream, both hash-verified, so
+the comparability contract held for everything it touched. The upload route
+stayed dead (~20 KB/s measured earlier the same day); the rebuild route is
+the confirmed default. Next instance: budget retries for the two L3 files
+and re-check their hashes specifically.
+
+**Kernel bug, found by the first GPU compile (commit `5854fcf`).** The Triton
+branch of the fused core had never executed anywhere; its first compilation
+failed with `NameError('R is not defined')`: the dkv backward kernel loads
+the forward `r`/`w` values but its signature and launch site never declared
+or passed them. Two-line fix (declare `R, W` after `DV_`, pass `r, w` after
+`dv3`), pushed to `main` and pulled on the box; local `test_screening_fused`
+(18 tests) still passes. The forward and dq kernels were already consistent.
+
+**P2/P3 equivalence** (records in `scaling/runs/timing/full-screening-p2p3/`;
+box logs in `artifacts/box-logs-2026-12-02/`, gitignored):
+
+| Comparison | Forward rel | Backward worst | Determinism | Verdict |
+|---|---|---|---|---|
+| TF32 vs TF32 (both arms as trained; b1 h8 t2048) | 5.05e-3 | 8.63e-3 | bitwise ✓ | gates (1e-5 / 1e-4) missed |
+| true FP32 both sides (`_dot_precision` → ieee, matmul "highest") | **1.55e-7** | **5.43e-7** | bitwise ✓ | **all gates pass** |
+
+The TF32 run's proxy flip count was 339 all-positions / 75 in-band of
+12,194,304 — exactly the plan's predicted FP32→TF32 bound. The true-FP32
+diagnostic isolates the cause: the kernels are **mathematically correct**;
+the TF32 "failure" is the comparison floor between two valid TF32
+implementations with different rounding orders, not a bug. Two harness
+notes: the probe's `--precision` flag switches only the *flip proxy*, not the
+comparison (measured: identical errors under both settings), and the gates
+as written only bind in a like-for-like precision comparison. **Open
+disclosure item for the big run:** the fused core deviates from eager at the
+TF32 noise scale (~1e-3 per op); state this in the P5 ask and the report.
+
+**The nano stability run** (harvested to `artifacts/nano-screening-fused-3090/`
+with manifest and host record — the first real `harvest_run.sh` remote run,
+which worked first try):
+
+```
+SCREENING_CORE_BACKEND=triton python scaling/train_scaled.py --size nano \
+  --screening --screening-fused --compile off \
+  --out-dir scaling/runs/nano-screening-fused-3090
+```
+
+| Metric | Value |
+|---|---|
+| Steps / tokens | 152 / 152, 24,903,680 (full nano budget) |
+| Wall time | 499.8 s |
+| Steady throughput | 54,026 tok/s |
+| Peak VRAM | 2.235 GiB |
+| Final train loss / val CE | 6.7806 / 6.7573 (curve 10.174 → 6.757, no NaN) |
+| Params | 7,387,608 total (7,244,248 trainable, 143,360 frozen) |
+
+Stability verdict for the big run: the fused Triton core compiles, trains a
+full 24.9M-token nano budget without NaN/OOM, and its records and
+checkpoints complete cleanly. **This is not a single-factor loss
+comparison**: the vehicle's default reservoir bank was enabled (archived
+later the same day — see below), the shape was micro-batch 16 × accum 5 on
+an RTX 3090 / torch 2.8.0+cu128, while the 2026-11-28 eager `nano-screening`
+arm ran reservoir-off at mb8 × accum 10 on the 6600 XT / ROCm (24,852 tok/s,
+val CE 6.8373). Its loss is context, not a claim.
+
+**Repository order (student-authorized).** Inactive candidates moved to the
+branch `preserved-candidates` (created at `5854fcf`, keeping them exactly as
+they were): `reservoir.py`, `tests/test_reservoir.py`, the frozen-reservoir
+and declared-distillation proposals, and `presentation/`. Main dropped all
+reservoir wiring (config fields, PLE injection, `--reservoir` /
+`--no-reservoir` flags, launcher plumbing); `MiniPLEConfig.from_checkpoint`
+now ignores unknown config keys so existing screening/baseline checkpoints —
+whose stored configs carry the removed fields — still restore (asserted in
+`test_screening`). `sampled_softmax.py` and `data_progress.py` stay: both are
+course-distribution files (`source_manifest.json`) and the shipped 3B
+recipe wires `--sampled-softmax pr360`. Verified after the move: 48/49
+local CPU tests pass (the one error is the local pyenv python lacking
+`tokenizers` — pre-existing, unrelated), `check_starter` PASS, `train.sh`
+syntax OK, and the baseline model constructs at 146,496,016 parameters.
+`docs/SESSION_HANDOFF.md` was deleted after its durable content (the
+rebuild-on-box data route, the environment facts) was folded into
+`docs/VAST_3090.md` §8/§11 and this entry.
+
+**Ops facts for the next rental** (folded into `docs/VAST_3090.md` §11):
+transient TLS resets hit github/PyPI/HF and even SSH sessions — retry loops,
+long jobs via nohup with output to files; `pgrep -f` self-matches the ssh
+command line; the local SSH call cap is ~300 s; the instance bills while
+running and nothing survives recycle/destroy, so harvest before destroy.
