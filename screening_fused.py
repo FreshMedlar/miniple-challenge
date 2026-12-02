@@ -329,7 +329,7 @@ if _HAS_TRITON:  # pragma: no cover - GPU-only code, see plan phases P2/P3
                  + offs_dk[None, :], dq, mask=mask_m[:, None])
 
     @triton.jit
-    def _screening_bwd_dkv_kernel(Q, K, V, DA, DK_, DV_, DR, DW, T, H, BH,
+    def _screening_bwd_dkv_kernel(Q, K, V, DA, DK_, DV_, R, W, DR, DW, T, H, BH,
                                   stride_qbh, stride_qt,
                                   stride_vbh, stride_vt,
                                   stride_dkbh, stride_dkt,
@@ -442,7 +442,7 @@ if _HAS_TRITON:  # pragma: no cover - GPU-only code, see plan phases P2/P3
             BM=block_m, BN=block_n, DK=dk, DV=dv, PREC=prec, PI=_PI)
         grid_n = (n_blocks, bh)
         _screening_bwd_dkv_kernel[grid_n](
-            q3, k3, v3, da3, dk3, dv3, dr_part, dw_part, t_sz, h_sz, bh,
+            q3, k3, v3, da3, dk3, dv3, r, w, dr_part, dw_part, t_sz, h_sz, bh,
             q3.stride(0), q3.stride(1), v3.stride(0), v3.stride(1),
             dk3.stride(0), dk3.stride(1), dv3.stride(0), dv3.stride(1),
             BM=block_m, BN=block_n, DK=dk, DV=dv, PREC=prec, PI=_PI)
