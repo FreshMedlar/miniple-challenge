@@ -15,3 +15,6 @@ __pycache__/
 ~$*
 # Supplied small baseline figures and JSON records remain versioned.
 scaling/runs/smoke/
+
+# Harvested run artifacts (weights are large and never pushed).
+/artifacts/

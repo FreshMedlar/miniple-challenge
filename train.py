@@ -834,6 +834,27 @@ def main():
                 args={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
                 model_config=asdict(cfg), schedule=schedule)
 
+    if start_step == 0:
+        # Start state: the initial weights plus the optimizer, loader positions
+        # and RNG states that produced the first update, written with the same
+        # payload as every later checkpoint. Step -1 marks "nothing trained yet",
+        # so resuming from it replays the run from its own beginning.
+        init_path = args.out_dir / "init.pt"
+        save_checkpoint(
+            init_path,
+            raw_model,
+            optimizer,
+            -1,
+            all_loader_states(
+                stage1_loader, decay_l3_loader, decay_l2_loader, val_loader, sampled_builder
+            ),
+            args,
+            schedule,
+            scaler,
+        )
+        print(f"saved initial-state checkpoint: {init_path}")
+        log_metrics(args.out_dir, "init_checkpoint", step=-1, checkpoint=str(init_path))
+
     for step in range(start_step, total_steps):
         lr_stage = "stable" if step < stage1_steps else "decay"
         if step < mix_start_steps:

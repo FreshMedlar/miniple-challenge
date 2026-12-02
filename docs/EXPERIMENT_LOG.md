@@ -551,3 +551,56 @@ deliberately impossible `--forward-tol 1e-9` run exits 4 with
 all unexecuted — they are the point of the rented session. The runbook for that
 session (P0 → P1 → P2/P3 → P4, with the 439 MB pilot stream that `/data/`
 gitignores) is `docs/VAST_3090.md` §8.
+
+## 2026-12-02 — Start-state capture and run harvesting
+
+**No GPU was used.** Prepares the artifact side of the rented session: keeping
+the start state, watching the run, and getting everything off the card.
+
+**`train.py`: `init.pt` before the first update.** `save_checkpoint` already
+stored a complete resumable payload (model, optimizer, grad scaler, per-loader
+data position and RNG, `args`, `schedule`, `model_config`, torch/numpy/python/
+CUDA RNG), but only at 1,000-update intervals, at the two branch points and at
+the end — never at step 0. The run now writes `init.pt` with step `-1`
+immediately after the `start` record and only when `start_step == 0`, so a
+resumed run cannot overwrite a genuine start state, and resuming *from*
+`init.pt` replays the run from its own beginning. It also logs an
+`init_checkpoint` event into `metrics.jsonl`.
+
+**`scripts/harvest_run.sh`.** One command pulls a run off the instance:
+`rsync` of the run directory (excluding the live `job.lock`), the remote
+environment record into `_host/` (GPU UUID/driver/clocks/power, compute
+processes, `uname`, `nproc`, `df`, repo revision and dirty state,
+`pip freeze`, torch/CUDA/FlashAttention versions — the `docs/PROTOCOL.md`
+list), and `manifest.json` with SHA256, bytes and mtime per file plus a
+first/last train-loss and first/final validation-loss summary read from
+`metrics.jsonl`. `VERIFY_PT=1` loads each checkpoint locally and prints step,
+parameter count and payload keys. `/artifacts/` was added to `.gitignore` so
+weights cannot drift into a commit.
+
+**Verification performed (CPU only).** A throwaway script built a tiny
+`MiniPLE`, saved through `train.save_checkpoint` at step `-1`, reloaded it and
+asserted every expected payload key, `step == -1`, the stored `model_config`,
+key-for-key agreement of the state dict and bitwise-equal weights after a
+round-trip. `harvest_run.sh` was then run end-to-end against a fake run
+directory: rsync, 5-file manifest with per-file SHA256, the summary correctly
+reported `last_train` 9.98 / `final_validation` 9.51 at 3,276,800 tokens and
+18,310 scheduled steps, and `VERIFY_PT=1` reported `step=-1 params=4,908` with
+the full key list. `bash -n` and `scripts/check_starter.py` pass.
+
+**Pre-existing environment gap, not a regression.** `python3 -m unittest
+discover -s tests` here runs 61 tests with one module-level `ImportError`
+(`No module named 'tokenizers'` in `tests/test_prepare_data.py`): this desktop's
+system interpreter lacks the pinned `datasets`/`tokenizers` deps that
+`scripts/install.sh` provides on a target machine. Nothing in this entry touches
+that path.
+
+**Limits.** The `main()` wiring of `init.pt` needs a GPU plus prepared data, so
+it is unexecuted; the harvest script's remote branch (ssh env capture) is
+unexecuted too. Both are first checks of the rented session.
+
+**Disclosure.** `train.py` now differs from the revision the 3B control ran
+(`ab78ea3`). The change adds a checkpoint write and a log line; it does not
+alter the model, the schedule, the data order, the loss or the optimizer, so no
+number changes — but any run from this revision is a software difference to
+state in the report.

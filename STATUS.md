@@ -35,8 +35,10 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
   Python 3.12 with torch 2.8.0/cu128 and the cp312 flash-attn wheel, ≥60 GB
   disk. Template scaffolding: `scripts/vast_template.sh` (dry run unless
   `--apply`) and `scripts/vast_provision.sh` (clone + pinned install + CPU
-  checks, no training). Nothing has been rented or run there yet, and none of
-  it implies a 3B allocation.
+  checks, no training). Results tooling: `train.py` now writes `init.pt` (the
+  start state) and `scripts/harvest_run.sh` pulls a run off the card with a
+  SHA256 manifest. Nothing has been rented or run there yet, and none of it
+  implies a 3B allocation.
 - `main` is level with `origin/main` (2026-12-01, after recording this focus
   decision).
 - Weights are saved under `scaling/runs/*/model.pt` — gitignored, never push.
@@ -65,7 +67,9 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
    eager-VRAM probe at the full preset, Triton forward/backward equivalence,
    then the matched throughput pair. The `scp`/`rsync`'d 439 MB pilot stream is
    NOT in git and must be copied to the box; run all phases in one
-   uninterrupted session so the matched pairs stay valid.
+   uninterrupted session so the matched pairs stay valid. Before destroying the
+   instance, harvest it (`scripts/harvest_run.sh`), never re-download from a
+   dead host.
 5. Add a KV-cache decoding path, since `screening.py` raises on cached
    generation and the benchmarks need it.
 6. Ask the professor for full-run allocation on the screening candidate, with
@@ -90,6 +94,14 @@ history and reasoning: `docs/EXPERIMENT_LOG.md`.
   only**: its Triton branch has not run anywhere, and its flip count is a
   proxy computed from mantissa-rounded inputs, not a counter inside the
   kernel.
+- The new `init.pt` write in `train.py` is verified at function level only
+  (payload keys, step −1, exact weight round-trip on a tiny CPU model); its
+  placement in `main()` has not executed, because that path needs a GPU and
+  prepared data. `scripts/harvest_run.sh` has only been run against a local
+  fake run directory, not against a real ssh host.
+- `train.py` is now modified relative to the source the 3B control ran, so any
+  run from this revision is a disclosed software difference (an added
+  checkpoint write, no change to the training math).
 - Throughput comparisons are valid only within a same-session matched pair:
   the 2026-12-01 eager probe ran 20,485 tok/s where the 2026-11-28 full-budget
   run recorded 24,657 tok/s — different sessions, not comparable.
