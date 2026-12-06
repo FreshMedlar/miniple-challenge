@@ -20,6 +20,9 @@ Start by tracing one microbatch through the loader, model, loss, backward pass, 
 | `data_progress.py` | Committed token prefixes and progressive-preparation checks |
 | `tokenizer_utils.py` | Frozen vocabulary/revision, byte-level round trip, delimiter |
 | `loss_plots.py` | Metric reading and separate plots for candidate regimes/full-vocabulary validation |
+| `scaling/train_scaled.py` | Scaled presets and the probe vehicle; periodic `latest.pt` checkpoints and `--resume` (state, not just a curve) |
+| `tracking.py` | Optional W&B mirror of `metrics.jsonl`; inert unless `--wandb` is on, never fatal |
+| `scripts/watch_run.py` | Progress/heartbeat monitor over a run directory; read-only, exit-coded |
 | `scripts/evaluate_loss.py` | Frozen loss scorer with tokenizer and validation hashes |
 | `scripts/evaluate.py` | Fixed zero-shot multiple-choice likelihood scoring |
 | `inference.py`, `scripts/generate.py` | Architecture-specific KV cache and CUDA generation |

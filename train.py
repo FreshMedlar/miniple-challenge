@@ -20,6 +20,7 @@ from model import MiniPLE, MiniPLEConfig
 from muon import MuonAdamW
 from sampled_softmax import CandidateBuilder, pr360_candidate_count, schedule_transitions
 from data_progress import read_progress, wait_for_tokens
+from tracking import Tracker
 from validation_reference import (
     VALIDATION_TOKENS, verify_tokenizer_reference, verify_validation_reference,
 )
@@ -231,6 +232,18 @@ def parse_args():
         help="Use the fused screening core (screening_fused.py; docs/OPTIMIZATION_3090.md) "
              "instead of the eager quadratic path: same function, no [B,H,T,T] "
              "materialization. Requires --screening. Off by default.",
+    )
+    p.add_argument(
+        "--wandb", choices=["off", "online", "offline"], default="off",
+        help="Mirror metrics.jsonl to Weights & Biases (tracking.py). Off by "
+             "default; the JSONL record is authoritative either way and a W&B "
+             "failure never stops training.",
+    )
+    p.add_argument("--wandb-project", default="miniple")
+    p.add_argument(
+        "--wandb-run-name", default=None,
+        help="Default: the --out-dir name, reused as the run id so --resume "
+             "continues the same W&B run.",
     )
     p.add_argument("--resume", type=Path, default=None)
     return p.parse_args()
@@ -472,11 +485,16 @@ def restore_loader_states(state, stage1, decay_l3, decay_l2, val, sampled_builde
         sampled_builder.load_state_dict(state["sampled_softmax"])
 
 
-def log_metrics(out_dir: Path, event: str, **values) -> None:
-    """Append one durable, machine-readable record at existing logging points."""
+def log_metrics(out_dir: Path, event: str, tracker: Tracker | None = None, **values) -> None:
+    """Append one durable, machine-readable record at existing logging points.
+
+    ``metrics.jsonl`` is the run's record; ``tracker`` only mirrors it off-box.
+    """
     record = {"time_unix": time.time(), "event": event, **values}
     with (out_dir / "metrics.jsonl").open("a") as stream:
         stream.write(json.dumps(record, allow_nan=False) + "\n")
+    if tracker is not None:
+        tracker.log(record)
 
 
 def main():
@@ -803,7 +821,14 @@ def main():
     recent_steps = 0
     window_tokens = 0
     window_start = time.perf_counter()
-    log_metrics(args.out_dir, "start", step=start_step, total_steps=total_steps,
+    tracker = Tracker(
+        args.wandb,
+        project=args.wandb_project,
+        run_name=args.wandb_run_name or args.out_dir.name,
+        out_dir=args.out_dir,
+    )
+    log_metrics(args.out_dir, "start", tracker=tracker,
+                step=start_step, total_steps=total_steps,
                 resume=str(args.resume) if args.resume else None,
                 args={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
                 model_config=asdict(cfg), schedule=schedule)
@@ -827,7 +852,8 @@ def main():
             scaler,
         )
         print(f"saved initial-state checkpoint: {init_path}")
-        log_metrics(args.out_dir, "init_checkpoint", step=-1, checkpoint=str(init_path))
+        log_metrics(args.out_dir, "init_checkpoint", tracker=tracker, step=-1,
+                    checkpoint=str(init_path))
 
     for step in range(start_step, total_steps):
         lr_stage = "stable" if step < stage1_steps else "decay"
@@ -931,7 +957,7 @@ def main():
                 f"lr {lr:.2e} | grad {float(grad_norm):.2f} | "
                 f"softmax {softmax_status} | {tok_s:,.0f} tok/s{mem}"
             )
-            log_metrics(args.out_dir, "train", step=step + 1, tokens=processed,
+            log_metrics(args.out_dir, "train", tracker=tracker, step=step + 1, tokens=processed,
                         stage=stage, loss=avg_loss, averaged_steps=recent_steps,
                         lr=lr, grad_norm=float(grad_norm), tokens_per_second=tok_s,
                         candidate_min=p_min, candidate_max=p_max,
@@ -946,7 +972,7 @@ def main():
             # Avoid compiling a second train/eval graph and a partial-batch graph.
             val_loss = evaluate(raw_model, val_loader, args.eval_sequences, device, dtype)
             print(f"  validation L2 loss: {val_loss:.4f} | ppl {math.exp(min(val_loss, 20)):.2f}")
-            log_metrics(args.out_dir, "validation", step=step + 1,
+            log_metrics(args.out_dir, "validation", tracker=tracker, step=step + 1,
                         tokens=(step + 1) * tokens_per_step, loss=val_loss,
                         perplexity=math.exp(min(val_loss, 20)),
                         sequences=args.eval_sequences, full_vocabulary=True)
@@ -986,8 +1012,9 @@ def main():
     final_path = args.out_dir / "final_l3_mix.pt"
     save_checkpoint(final_path, raw_model, optimizer, total_steps - 1, states, args, schedule, scaler)
     print(f"saved {final_path}")
-    log_metrics(args.out_dir, "complete", step=total_steps,
+    log_metrics(args.out_dir, "complete", tracker=tracker, step=total_steps,
                 tokens=total_steps * tokens_per_step, checkpoint=str(final_path))
+    tracker.finish()
 
 
 if __name__ == "__main__":

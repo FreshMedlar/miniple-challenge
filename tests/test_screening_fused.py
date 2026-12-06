@@ -207,10 +207,38 @@ class FusedModuleTests(unittest.TestCase):
             self.assertTrue(torch.equal(batched[row: row + 1], fused(x[row: row + 1])))
         self.assertTrue(torch.equal(fused(x), fused(x)))
 
-    def test_fused_kv_cache_path_raises(self):
+    def test_cached_decode_agrees_with_the_fused_forward(self):
+        """The fused core is the training forward; decoding must not change it.
+
+        A module trained with the fused core decodes through the eager cached
+        path (MiniPLE._decoder drives it and advances the position), so the two
+        have to agree — otherwise the fused arm's inference numbers would
+        describe a different function than its training.
+        """
+        torch.manual_seed(1337)
+        model = MiniPLE(tiny_config(screening_enabled=True,
+                                    screening_fused=True)).eval()
+        with torch.no_grad():
+            for block in model.blocks:
+                # Window far shorter than the sequence, and a non-zero output
+                # projection so the comparison is sensitive.
+                block.attn.log_window.fill_(math.log(13.0))
+                block.attn.to_out.weight.normal_(std=0.2)
+        tokens = torch.randint(0, 32, (1, 24))
+        with torch.no_grad():
+            reference = model._decoder(tokens)
+            cache = model.new_kv_cache(1)
+            lengths = torch.zeros(1, dtype=torch.int32)
+            rows = [model._decoder(tokens[:, start:start + 6], cache, lengths)
+                    for start in range(0, 24, 6)]
+        torch.testing.assert_close(torch.cat(rows, dim=1), reference,
+                                   rtol=1e-5, atol=1e-6)
+
+    def test_cached_path_requires_cache_lengths(self):
         _, fused = _paired_modules()
-        with self.assertRaises(NotImplementedError):
-            fused(torch.randn(1, 4, 16), None, kv_cache=object())
+        cache = fused.allocate_cache(1, torch.device("cpu"))
+        with self.assertRaises(ValueError):
+            fused(torch.randn(1, 4, 16), None, kv_cache=cache, cache_lengths=None)
 
 
 class ConfigAndIntegrationTests(unittest.TestCase):

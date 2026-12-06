@@ -779,3 +779,219 @@ transient TLS resets hit github/PyPI/HF and even SSH sessions — retry loops,
 long jobs via nohup with output to files; `pgrep -f` self-matches the ssh
 command line; the local SSH call cap is ~300 s; the instance bills while
 running and nothing survives recycle/destroy, so harvest before destroy.
+
+## 2026-12-06 — Run monitoring: W&B mirror and a progress watchdog
+
+Tooling session before a planned 10+ hour rented run. The question was what
+exists of the three-ring monitoring plan discussed while planning that run.
+
+| Ring | State before | State now |
+|---|---|---|
+| 1. durable on-box record | implemented (`metrics.jsonl`, `status`, `train.log`) | unchanged |
+| 2. off-box mirror | only `scripts/harvest_run.sh`, i.e. a post-hoc rsync — nothing live | optional W&B mirror (`tracking.py`) |
+| 3. progress watchdog | **absent** | `scripts/watch_run.py` |
+
+**`tracking.py` (new).** `--wandb {off,online,offline}` in both `train.py` and
+`scaling/train_scaled.py`, plus `--wandb-project` and `--wandb-run-name`;
+`scripts/train.sh` forwards `WANDB` / `WANDB_PROJECT` / `WANDB_RUN_NAME`.
+Default is off, so the baseline recipe and the existing arms are untouched.
+Train records go out as `train/*`, validation as `val/*`, on the record's own
+step; the run header travels as W&B config and non-stepped events as summary.
+The run id is the run-directory name with `resume="allow"`, so `--resume`
+continues one W&B run instead of creating a second.
+
+Deliberate design point — **monitoring can never stop a result**: a missing
+package, a failed `init`, or a failed upload prints one warning and training
+continues on `metrics.jsonl`. Online `init` retries as offline (the box's
+egress is known to reset TLS — see the 2026-12-02 entry), and a mirror that
+fails five times in a row disables itself. No W&B value is an input to
+training, and the JSONL record stays authoritative.
+
+**`scripts/watch_run.py` (new).** The ring that was missing. Reads a run
+directory and alerts when (a) `status` reports a trainer failure, (b) the
+newest record is older than `--max-silence` (default 900 s), (c) the step did
+not advance between two polls, or (d) free disk is below `--min-free-gib`.
+Exit codes follow `probe_screening_core.py`: 0 healthy/complete, 1 no record
+yet, 2 alert. It never touches the run, and it works on an rsynced copy. A
+NaN loss cannot be observed here — `train.py` writes JSONL with
+`allow_nan=False`, so a NaN kills the write first, which is exactly what the
+silence check catches.
+
+**Checked (CPU only).** `tests/test_tracking.py` (9 tests, stub `wandb`
+module, no network) covers inertness when off, the missing-package path, the
+online→offline fallback, prefix/step mapping, the equal-step train/validation
+order, decreasing-step handling, non-numeric field filtering, and the
+self-disable after five failures; it also asserts both trainers still write
+the record and forward exactly that record. `tests/test_watch_run.py`
+(8 tests) covers healthy, silent, stuck-step, failed-status, complete,
+torn-final-line and missing-directory cases. `python3 -m unittest discover -s
+tests`: 62 pass, 1 error — the pre-existing local `tokenizers` import gap.
+
+End-to-end: `scaling/train_scaled.py` ran twice at a 1,280-token budget
+(`--wandb off` vs `--wandb offline`); losses, LR and grad norms are
+bit-identical and only wall-clock throughput differs, which is the intended
+"mirror changes no science" property. With `wandb` absent locally the run
+printed the single warning and continued. `docs/VAST_3090.md` §9 now documents
+the three rings, the login step and the key-handling rule.
+
+**Not verified.** No W&B call has run against the real service from this
+machine (only stubs, plus the missing-package path), and `train.py`'s `main()`
+beyond argument parsing was not executed here: its budget checks require the
+prepared pilot's 180M-token mixture boundary, so a first live W&B run is a
+box-side check. Both are worth a one-line confirmation at the start of the
+next rental, before the long job is left unattended.
+
+**`docs/BOX_CHECKLIST.md` (new, same day).** The once-per-instance do-list for a
+rented 3090, in order, with the command and the gate for each step: what to
+push and prepare on the laptop first, the rental settings, first contact,
+provisioning (`vast_provision.sh` with `REPO_URL`/`REPO_REF` overrides), the
+environment checks, W&B login, the pilot-stream rebuild with its four
+hash gates, a two-minute smoke test that exercises the new mirror and watchdog,
+the detached launch, the gates before leaving the box unattended, and the
+harvest-before-destroy rule. `docs/VAST_3090.md` now links it from the top and
+from §8.
+
+Two constraints surfaced while writing it, both recorded in the checklist:
+
+1. **`vast_provision.sh` still defaults to `REPO_REF=v1.1.0`**, which contains
+   neither `tracking.py` nor `scripts/watch_run.py`. The box cannot mirror or
+   be watched until a ref carrying this work is pushed and named in
+   `REPO_REF`.
+2. **`scaling/train_scaled.py` has no periodic checkpoint and no `--resume`**
+   — `--save-weights` writes `model.pt` only after the last update. For a 10+
+   hour run on that vehicle, a box death costs the whole arm and leaves only
+   the curve (`metrics.jsonl`, `summary.json`, W&B). That is a real risk for
+   the planned long run and is stated as such rather than glossed; adding
+   periodic checkpointing plus resume equivalence is a separate, larger change
+   than this tooling session.
+
+The checklist's smoke-test command (4,096 tokens, nano, `--wandb online`) was
+run locally on CPU to confirm it completes and that `scripts/watch_run.py`
+reports the resulting directory healthy (`exit=0`); the W&B leg of it remains
+the box-side check.
+
+## 2026-12-06 (2) — Scaled-vehicle checkpoint/resume; provisioning now clones this repo
+
+Two follow-ups from writing `docs/BOX_CHECKLIST.md`; both close gaps it had to
+flag rather than gloss.
+
+**Provisioning clones this repo's latest code.** `scripts/vast_provision.sh`
+defaulted to `REPO_URL=spindro/miniple-challenge`, `REPO_REF=v1.1.0` — the
+course release, which predates `tracking.py`, `scripts/watch_run.py`, the
+`--wandb` flags and the checkpoint work below. Defaults are now
+`https://github.com/FreshMedlar/miniple-challenge.git` and `REPO_REF=main`, so
+a fresh instance runs the same code as this checkout. Two additions matter for
+the record: an existing checkout is fast-forwarded to `REPO_REF`
+(`UPDATE_REPO=1`, tag or branch) and **never** force-reset — a failed
+checkout/merge is logged and the tree is left alone — and the resolved commit
+SHA, branch and `describe` are logged, with a dirty-tree warning, so
+`docs/PROTOCOL.md`'s "source revision" is captured at provisioning time instead
+of reconstructed later. Verified against a local git fixture: a stale clone
+fast-forwarded to the new commit, a tag ref checked out detached, and a dirty
+checkout kept its local file with the warning emitted. `REPO_REF=v1.1.0` still
+works when the course release is deliberately wanted.
+
+**`scaling/train_scaled.py`: periodic checkpoint + resume.** `--save-weights`
+used to write `model.pt` only after the final update, so a dead instance cost
+the whole arm and left only the curve. Now `--checkpoint-minutes` (default 20,
+`0` disables) writes `<out-dir>/latest.pt` atomically (tmp + `os.replace`) with
+weights, optimizer state, both loader positions, torch/numpy/python/CUDA RNG
+states, args, run header, model config and the validation curve; the end state
+is always written. `--resume <path>` restores all of it — checkpointing the
+state rather than the curve is the point, since Muon's momentum and the
+loader's position decide whether the replay is the same trajectory.
+`load_checkpoint` refuses a checkpoint it cannot replay honestly: `total_steps`,
+`tokens_per_step`, `train_file_bytes`/`val_file_bytes`, and the budget,
+geometry, LR pair, weight decay, clip, seed, screening flags, compile mode and
+dtype are compared and a mismatch raises with the field named. A resumed run
+appends a `resume` record to `metrics.jsonl` and adds `resumed_from`,
+`start_step`, `timed_steps` and `checkpoint_minutes` to `summary.json`; its
+`wall_seconds`/`steady_tokens_per_second` cover the resumed segment only, which
+`docs/VAST_3090.md` §9 now states so a resumed speed claim is labelled.
+
+**Checked.** `tests/test_train_scaled_resume.py` runs the property that matters
+rather than the mechanics: a synthetic packed corpus, a full 60-update
+reference run, a second run killed with `SIGKILL` once `latest.pt` reached step
+6, and then a resume of that directory. Every per-step train loss matches the
+uninterrupted reference to 9 decimals (same batches, same optimizer momentum,
+same RNG), the `resume` record lands at `killed step + 1`, the final
+`latest.pt` reports step 59, and the payload carries every state key. A second
+case resumes with a doubled token budget and must fail with
+`Resume mismatch`. Full suite: 64 pass, 1 error (the pre-existing local
+`tokenizers` import gap); `check_starter.py` PASS; `bash -n` clean on both
+shell scripts.
+
+**Not verified.** Nothing here ran on a GPU: the resume equivalence is CPU
+evidence, and a `torch.compile`d resume (`compile != off`) restores into the
+unwrapped module, which is the same object the optimizer updates, but its
+recompile cost after a resume belongs inside a resumed wall clock and has never
+been measured. `--checkpoint-minutes` on a 24 GB card also interacts with
+checkpoint size (~1.4 GB per `latest.pt` at the full preset), which is a disk,
+not a VRAM, question — worth one observation on the next rental.
+
+## 2026-12-06 (3) — Screening KV-cache decoding path (FP32 keys and values)
+
+`ScreeningAttention.forward` used to raise on any cache. Implementing it was
+mostly a question of what the cache has to *be*, and the answer is unusually
+favourable: the learned window is a cosine that reaches exactly zero at
+`d = -w`, so keys older than `w_h` contribute nothing and a dense cache with a
+distance mask is the same function as the windowed training path — not an
+approximation, and no ring buffer needed to be correct. That is the one place
+screening beats softmax attention structurally: it has no global normalizer to
+reconstruct.
+
+**Design as built.**
+
+| Decision | Choice | Reason |
+|---|---|---|
+| Stored tensors | L2-normalized **and MiPE-rotated** keys, normalized values | the score is taken after both, so caching raw projections would silently differ from training |
+| Precision | FP32 keys **and** FP32 values (per instruction) | the acceptance threshold decides on the similarity; rounding a stored key flips which keys survive |
+| Cache layout | `[B, H, max_seq_len, dim_keys]` + `[B, H, max_seq_len, dim_values]`, per block | per-head (no KV sharing), dense — the mask makes the extra slots free of effect |
+| Allocation | `Attention.allocate_cache` → `MiniPLE.new_kv_cache(batch)`; `KVGenerator` now asks the model | the attention module owns its layout; GQA keeps `[B, seq, kv_heads, head_dim]` in the model dtype, screening keeps FP32 per-head |
+| Positions | `_mipe(q, k, positions)` with `[T]` or `[B, T]` absolute positions | MiPE is absolute, so a key is rotated once at insertion; the refactor is bit-identical to the old `arange` version (asserted in a test) |
+| Prefill | `T_q ≠ T_k` with an absolute offset, query blocks of 128 | `KVGenerator` prefills in 512-token chunks, so the cached path must score a query block against a growing cache, not just one token |
+| Graph safety | scatter write and every mask built from index tensors; no host read of `cache_lengths` | a `.item()` in the decode step would stall and break capture; the context bound is checked from shapes here and by `KVGenerator` |
+
+`KVGenerator` also no longer rejects a screening model over `head_dim % 16`
+(that limit is FlashAttention's RoPE kernel, which screening does not use).
+
+**Checked (CPU).** `tests/test_screening_cache.py` (9 tests): chunked prefill
+equals the fresh-window forward; single-token decode equals re-running the
+prefix, at every step of a 12-token sequence; truncation is exact with the
+window shortened to 4 against a 24-token sequence; batched/uneven chunking;
+repeat decode bit-identical; FP32 cache under a BF16 model (autocast, as in
+training) within BF16 tolerance of the FP32 reference; `new_kv_cache` layout per
+attention type; a short cache and a missing `cache_lengths` are refused. The
+fused module gets the same guarantee: a `screening_fused` model decoding
+through the cache equals its own fused fresh forward, so the fused arm's
+inference numbers describe its training function. Suite: 77 tests, 1 error —
+the pre-existing local `tokenizers` gap. A nano screening run still trains and
+validates on CPU (val CE 10.4204 at the 320-token smoke budget).
+
+**Cost, disclosed.** At the full preset the FP32 per-head cache is 94.4 MB per
+2048-token sequence against the GQA baseline's 18.9 MB — **5×**, from 640 FP32
+elements per token per layer versus 256 BF16. A decode step's attention work is
+~24M MACs (18 layers × 8 heads × 2048 slots × 80) against ~304M for the weight
+matmuls, so the FLOPs are not the issue; the latency risk is that this is
+elementwise FP32 work with per-head small GEMMs where the baseline calls
+FlashAttention's fused cached kernel in BF16. **Expect slower per-token
+decoding than GQA, not faster** — the point is that benchmarks become runnable
+and honest.
+
+**Not verified.** Nothing ran on a GPU: `torch.compile(fullgraph=True)` over
+the scatter write, CUDA-graph capture of the decode step, and any per-token
+latency measurement are all still open, and `KVGenerator` requires CUDA plus
+the pinned FlashAttention, so the 6600 XT cannot exercise it. `docs/BOX_CHECKLIST.md`
+§7 now carries this as a first-GPU-run check. The dense-cache choice also
+leaves a known optimisation unbuilt: per-head ring buffers would cut the cache
+to ~35 MB, and they are exact for the same reason the mask is.
+
+**Training cost: none, measured.** Every cached-path statement sits behind
+`if kv_cache is not None`, so the trainer never executes it and no cache buffer
+is allocated during training. The only training-path edit is `_mipe` taking an
+absolute-position tensor instead of an integer `t`; benchmarked at the full
+preset's shapes (T=2048, 8 heads, 16 key dims) the old and new formulas are
+394.9 vs 396.7 µs on a local layer and 393.5 vs 389.8 µs on a global one — both
+signs, i.e. noise — and MiPE is 0.9% of one attention layer (0.26 ms against
+29 ms at B=2, T=512 on CPU). Existing arms stay comparable; nothing needs
+re-running because of this change.

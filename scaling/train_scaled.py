@@ -21,7 +21,9 @@ import argparse
 from dataclasses import asdict
 import json
 import math
+import os
 from pathlib import Path
+import random
 import statistics
 import sys
 import time
@@ -35,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 from model import MiniPLE, MiniPLEConfig
 from muon import MuonAdamW
 from train import MemmapTokenLoader, evaluate, wsd_lr
+from tracking import Tracker
 
 # Scaled presets. The vocabulary stays 32,768 (the frozen tokenizer is part of
 # the architecture's cost structure), attention stays 64-dim GQA with local
@@ -102,6 +105,23 @@ def parse_args():
     p.add_argument("--device", default="auto")
     p.add_argument("--dtype", choices=["auto", "bf16", "fp32"], default="auto")
     p.add_argument("--seed", type=int, default=1337)
+    p.add_argument("--wandb", choices=["off", "online", "offline"], default="off",
+                   help="Mirror metrics.jsonl to Weights & Biases (tracking.py). "
+                        "Off by default; the JSONL record stays authoritative.")
+    p.add_argument("--wandb-project", default="miniple")
+    p.add_argument("--wandb-run-name", default=None,
+                   help="Default: the --out-dir name, reused as the run id.")
+    p.add_argument("--resume", type=Path, default=None,
+                   help="Continue from a <out-dir>/latest.pt written by this script. "
+                        "Pass the same --tokens/--lr/--micro-batch geometry and the "
+                        "same --out-dir; a mismatch in geometry, schedule or data "
+                        "file is refused rather than silently replayed.")
+    p.add_argument("--checkpoint-minutes", type=float, default=20.0,
+                   help="Write <out-dir>/latest.pt this often (0 disables the "
+                        "periodic write; the end state is always written). The "
+                        "checkpoint carries weights, optimizer state, loader "
+                        "positions, RNG states, args and schedule, so a lost box "
+                        "costs at most this interval.")
     args = p.parse_args()
     preset = SIZES[args.size]
     args.tokens = preset["tokens"] if args.tokens is None else args.tokens
@@ -142,10 +162,93 @@ def autocast_context(device: torch.device, dtype: torch.dtype):
     return torch.autocast(device_type="cpu", enabled=False)
 
 
-def log_metrics(out_dir: Path, event: str, **values) -> None:
+def log_metrics(out_dir: Path, event: str, tracker: Tracker | None = None, **values) -> None:
+    """Append the run's durable record; ``tracker`` only mirrors it off-box."""
     record = {"time_unix": time.time(), "event": event, **values}
     with (out_dir / "metrics.jsonl").open("a") as stream:
         stream.write(json.dumps(record, allow_nan=False) + "\n")
+    if tracker is not None:
+        tracker.log(record)
+
+
+# Invocation fields that must be identical between a checkpoint and the run that
+# resumes it: the resumed attempt replays the same trajectory only if geometry,
+# schedule, optimizer, seed and compile mode match.
+_RESUME_KEYS = (
+    "size", "tokens", "micro_batch", "grad_accum", "seq_len", "warmup_tokens",
+    "lr", "muon_lr", "weight_decay", "grad_clip", "seed", "screening",
+    "screening_fused", "compile", "dtype", "eval_tokens", "eval_sequences",
+    "log_tokens",
+)
+
+
+def unwrap(model):
+    """The module behind torch.compile; parameter state lives here."""
+    return getattr(model, "_orig_mod", model)
+
+
+def run_signature(args, header) -> dict:
+    """What a resume must see unchanged, plus the data-file identity."""
+    return {
+        "run": {key: str(getattr(args, key)) for key in _RESUME_KEYS},
+        "total_steps": int(header["total_steps"]),
+        "tokens_per_step": int(header["tokens_per_step"]),
+        "train_file_bytes": int(header["train_file_bytes"]),
+        "val_file_bytes": int(header["val_file_bytes"]),
+    }
+
+
+def save_checkpoint(path: Path, model, optimizer, step: int, loaders: dict,
+                    args, header: dict, cfg, val_curve: list) -> None:
+    """Write the run's end-to-end state at ``step`` (weights, not just a curve).
+
+    Payload matches train.py's: weights, optimizer, loader positions, RNG states,
+    args, schedule and model config, so a resume continues the same trajectory
+    instead of starting a different one.
+    """
+    payload = {
+        "format_version": 1,
+        "step": int(step),
+        "model": unwrap(model).state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "loaders": {name: loader.state_dict() for name, loader in loaders.items()},
+        "args": {key: str(value) if isinstance(value, Path) else value
+                 for key, value in vars(args).items()},
+        "header": header,
+        "model_config": asdict(cfg),
+        "val_curve": val_curve,
+        "signature": run_signature(args, header),
+        "torch_rng": torch.get_rng_state(),
+        "numpy_rng": np.random.get_state(),
+        "python_rng": random.getstate(),
+    }
+    if torch.cuda.is_available():
+        payload["cuda_rng"] = torch.cuda.get_rng_state_all()
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    torch.save(payload, tmp)
+    os.replace(tmp, path)
+
+
+def load_checkpoint(path: Path, args, header: dict) -> dict:
+    """Load a checkpoint, refusing one that cannot be replayed honestly."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    previous = ckpt.get("signature") or {}
+    current = run_signature(args, header)
+    for key in ("total_steps", "tokens_per_step", "train_file_bytes", "val_file_bytes"):
+        if key in previous and previous[key] != current[key]:
+            raise ValueError(
+                f"Resume mismatch for {key}: checkpoint={previous[key]}, "
+                f"current={current[key]}. Keep --tokens, the batch geometry and the "
+                "training/validation files unchanged when resuming."
+            )
+    for key, value in (previous.get("run") or {}).items():
+        if value != current["run"].get(key):
+            raise ValueError(
+                f"Resume mismatch for --{key.replace('_', '-')}: checkpoint={value}, "
+                f"current={current['run'].get(key)}. Keep the schedule, optimizer, "
+                "seed and compile mode unchanged when resuming."
+            )
+    return ckpt
 
 
 def main():
@@ -218,9 +321,14 @@ def main():
         "trainable_params": trainable, "frozen_params": frozen, "total_params": total,
         "seq_len": args.seq_len, "micro_batch": args.micro_batch,
         "grad_accum": args.grad_accum, "planned_tokens": total_steps * tokens_per_step,
+        "train_file_bytes": args.train_file.stat().st_size,
+        "val_file_bytes": args.val_file.stat().st_size,
         "model_config": asdict(cfg),
     }
     (args.out_dir / "summary.json").write_text(json.dumps(header, indent=2) + "\n")
+    tracker = Tracker(args.wandb, project=args.wandb_project,
+                      run_name=args.wandb_run_name or args.out_dir.name,
+                      out_dir=args.out_dir, config=header)
     print(f"[{run_name}] {total:,} total params ({trainable:,} trainable) | "
           f"{total_steps:,} steps x {tokens_per_step:,} tokens | {gpu_name}")
 
@@ -236,9 +344,37 @@ def main():
     run_start = time.perf_counter()
     window_tokens, window_start = 0, time.perf_counter()
     window_losses, tok_s_windows = [], []
-    val_curve = []
 
-    for step in range(total_steps):
+    # Resume: restore the run's end-to-end state, then replay from the next step.
+    # Everything that can change the trajectory is checked in load_checkpoint.
+    start_step = 0
+    val_curve = []
+    if args.resume is not None:
+        ckpt = load_checkpoint(args.resume, args, header)
+        unwrap(model).load_state_dict(ckpt["model"])
+        optimizer.load_state_dict(ckpt["optimizer"])
+        for name, loader in (("train", train_loader), ("val", val_loader)):
+            if name in ckpt.get("loaders", {}):
+                loader.load_state_dict(ckpt["loaders"][name])
+        if "torch_rng" in ckpt:
+            torch.set_rng_state(ckpt["torch_rng"])
+        if "numpy_rng" in ckpt:
+            np.random.set_state(ckpt["numpy_rng"])
+        if "python_rng" in ckpt:
+            random.setstate(ckpt["python_rng"])
+        if device.type == "cuda" and "cuda_rng" in ckpt:
+            torch.cuda.set_rng_state_all(ckpt["cuda_rng"])
+        start_step = int(ckpt["step"]) + 1
+        val_curve = list(ckpt.get("val_curve") or [])
+        print(f"[{run_name}] resumed from {args.resume} at step "
+              f"{start_step}/{total_steps}")
+        log_metrics(args.out_dir, "resume", tracker=tracker, step=start_step,
+                    checkpoint=str(args.resume), total_steps=total_steps)
+
+    checkpoint_path = args.out_dir / "latest.pt"
+    last_checkpoint = time.perf_counter()
+
+    for step in range(start_step, total_steps):
         lr_factor = wsd_lr(step, total_steps, stable_steps, 1.0, warmup_steps)
         for group in optimizer.param_groups:
             group["lr"] = group.get("initial_lr", args.lr) * lr_factor
@@ -279,7 +415,7 @@ def main():
             print(f"step {step+1:6d}/{total_steps} | tokens {processed/1e6:8.2f}M | "
                   f"loss {avg_loss:.4f} | lr {args.lr*lr_factor:.2e} | "
                   f"grad {float(grad_norm):.2f} | {tok_s:,.0f} tok/s{peak}")
-            log_metrics(args.out_dir, "train", step=step + 1, tokens=processed,
+            log_metrics(args.out_dir, "train", tracker=tracker, step=step + 1, tokens=processed,
                         loss=avg_loss, lr=args.lr * lr_factor,
                         grad_norm=float(grad_norm), tokens_per_second=tok_s)
             window_tokens, window_start = 0, time.perf_counter()
@@ -289,15 +425,36 @@ def main():
             val_ce = evaluate(model, val_loader, args.eval_sequences, device, dtype)
             val_curve.append({"tokens": (step + 1) * tokens_per_step, "ce": val_ce})
             print(f"  validation CE: {val_ce:.4f} | ppl {math.exp(min(val_ce, 20)):.2f}")
-            log_metrics(args.out_dir, "validation", step=step + 1,
+            log_metrics(args.out_dir, "validation", tracker=tracker, step=step + 1,
                         tokens=(step + 1) * tokens_per_step, loss=val_ce,
                         perplexity=math.exp(min(val_ce, 20)),
                         sequences=args.eval_sequences, full_vocabulary=True)
+
+        # Checkpoint last, so it holds the state of a completed step (weights,
+        # optimizer, loader positions, RNG) rather than a half-updated one.
+        if (args.checkpoint_minutes > 0
+                and time.perf_counter() - last_checkpoint >= args.checkpoint_minutes * 60):
+            save_checkpoint(checkpoint_path, model, optimizer, step,
+                            {"train": train_loader, "val": val_loader},
+                            args, header, cfg, val_curve)
+            last_checkpoint = time.perf_counter()
+            log_metrics(args.out_dir, "checkpoint", tracker=tracker, step=step + 1,
+                        path=checkpoint_path.name, checkpoint_minutes=args.checkpoint_minutes)
+
+    # A completed run leaves a resumable end state as well; --save-weights adds
+    # the weights-only model.pt artifact for inference and evaluation scripts.
+    save_checkpoint(checkpoint_path, model, optimizer, total_steps - 1,
+                    {"train": train_loader, "val": val_loader},
+                    args, header, cfg, val_curve)
 
     steady_tok_s = statistics.median(tok_s_windows[1:]) if len(tok_s_windows) > 1 else (
         tok_s_windows[0] if tok_s_windows else 0.0)
     summary = dict(header)
     summary.update({
+        "resumed_from": str(args.resume) if args.resume is not None else None,
+        "start_step": start_step,
+        "timed_steps": total_steps - start_step,
+        "checkpoint_minutes": args.checkpoint_minutes,
         "completed_tokens": total_steps * tokens_per_step,
         "wall_seconds": time.perf_counter() - run_start,
         "steady_tokens_per_second": steady_tok_s,
@@ -313,11 +470,13 @@ def main():
         # the state_dict so the arm can be re-constructed exactly.
         torch.save({"model_config": asdict(cfg), "model_state": model.state_dict()},
                     args.out_dir / "model.pt")
-        log_metrics(args.out_dir, "weights_saved", path="model.pt",
+        log_metrics(args.out_dir, "weights_saved", tracker=tracker, path="model.pt",
                     trainable_params=trainable, total_params=total)
-    log_metrics(args.out_dir, "complete", tokens=summary["completed_tokens"],
+    log_metrics(args.out_dir, "complete", tracker=tracker,
+                tokens=summary["completed_tokens"],
                 steady_tokens_per_second=steady_tok_s,
                 final_validation_ce=summary["final_validation_ce"])
+    tracker.finish()
     print(f"[{run_name}] done: {summary['completed_tokens']:,} tokens | "
           f"steady {steady_tok_s:,.0f} tok/s | final val CE {summary['final_validation_ce']:.4f}")
 

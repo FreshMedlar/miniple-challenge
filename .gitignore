@@ -18,3 +18,7 @@ scaling/runs/smoke/
 
 # Harvested run artifacts (weights are large and never pushed).
 /artifacts/
+
+# Local W&B store (--wandb offline/online writes runs/<name>/wandb/); sync it
+# with `wandb sync`, never commit it.
+wandb/

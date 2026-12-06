@@ -80,10 +80,12 @@ class ScreeningAttentionTests(unittest.TestCase):
         # Same weights, same input: repeated call is bit-identical.
         self.assertTrue(torch.equal(attn_a(x), attn_a(x)))
 
-    def test_kv_cache_path_raises(self):
+    def test_cached_path_requires_absolute_positions(self):
+        """MiPE rotates by absolute position, so a cache without lengths is a bug."""
         attn = self._module()
-        with self.assertRaises(NotImplementedError):
-            attn(torch.randn(1, 4, 16), None, kv_cache=object())
+        cache = attn.allocate_cache(1, torch.device("cpu"))
+        with self.assertRaises(ValueError):
+            attn(torch.randn(1, 4, 16), None, kv_cache=cache, cache_lengths=None)
 
 
 class ModelIntegrationTests(unittest.TestCase):

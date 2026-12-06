@@ -26,7 +26,7 @@ class KVGenerator:
         if (batch_size < 1 or prefill_chunk_size < 1 or temperature < 0
                 or not 0 <= top_k <= model.cfg.vocab_size or not 0 < top_p <= 1):
             raise ValueError("Invalid batch_size, prefill_chunk_size, temperature, top_k, or top_p")
-        if model.cfg.head_dim % 16:
+        if not model.cfg.screening_enabled and model.cfg.head_dim % 16:
             raise ValueError("Cached FlashAttention RoPE requires head_dim divisible by 16")
         self.model = model
         self.batch_size = batch_size
@@ -37,10 +37,9 @@ class KVGenerator:
         self.compile_decode = compile_decode
         self.use_cuda_graph = cuda_graph
         self.lengths = torch.zeros(batch_size, device=weight.device, dtype=torch.int32)
-        shape = (batch_size, model.cfg.max_seq_len, model.cfg.n_kv_heads, model.cfg.head_dim)
-        self.cache = [(torch.empty(shape, device=weight.device, dtype=weight.dtype),
-                       torch.empty(shape, device=weight.device, dtype=weight.dtype))
-                      for _ in model.blocks]
+        # The attention module owns the cache layout: GQA stores two tensors in
+        # the inference dtype, screening stores FP32 per-head keys and values.
+        self.cache = model.new_kv_cache(batch_size)
         self.token = torch.zeros((batch_size, 1), device=weight.device, dtype=torch.long)
         self.decode = (torch.compile(model.forward_cached, fullgraph=True, dynamic=False,
                                      mode="max-autotune-no-cudagraphs")

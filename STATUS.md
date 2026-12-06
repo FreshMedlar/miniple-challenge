@@ -1,9 +1,11 @@
 # STATUS — read this first
 
-Last updated: 2026-12-02 (evening) — after the second rental session: the
-fused core was GPU-verified and trained a nano stability run, and the
-inactive candidates moved to the `preserved-candidates` branch. Keep this
-file short and current; full history and reasoning: `docs/EXPERIMENT_LOG.md`.
+Last updated: 2026-12-06 — monitoring tooling only: an optional W&B mirror
+and a progress watchdog, added before a planned 10+ hour rental. Nothing
+scientific changed. Earlier state (2026-12-02): fused core GPU-verified, nano
+stability run trained, inactive candidates moved to `preserved-candidates`.
+Keep this file short and current; full history and reasoning:
+`docs/EXPERIMENT_LOG.md`.
 
 ## Situation
 
@@ -24,6 +26,18 @@ file short and current; full history and reasoning: `docs/EXPERIMENT_LOG.md`.
 - **The matched-LR control remains the decisive outstanding experiment** —
   GQA at the same 27× schedule (`nano-control-lr162`). Without it the −1.11
   nano result is uninterpretable, and no big-run ask should be made first.
+- Monitoring is now three rings: on-box record (`metrics.jsonl`/`status`/
+  `train.log`), off-box W&B mirror (`--wandb online|offline`, `tracking.py`,
+  default off), and a progress watchdog (`scripts/watch_run.py`, exit 2 on
+  staleness/stuck step/reported failure/low disk). W&B is a mirror only: a
+  failure prints one warning and never stops training.
+- The scaled vehicle (`scaling/train_scaled.py`, the nano/P0-P4 arm) now has
+  periodic checkpoints and resume: `--checkpoint-minutes` (default 20) writes
+  `<out-dir>/latest.pt` with weights, optimizer, loader positions, RNG and
+  schedule, and `--resume` continues it, refusing a mismatched geometry,
+  schedule or data file by name. So a lost instance costs the interval, not the
+  arm. Resume equivalence is tested on CPU (killed run vs uninterrupted run,
+  per-step losses equal).
 - 3090 rental: the second instance (`63706103`) delivered a full working
   session — provisioning, environment pin, on-box data rebuild, P2/P3 probe,
   nano run, harvest — and was then stopped by the student; everything
@@ -66,8 +80,9 @@ predicted bound).
 2. Optionally bracket the plateau higher (81× probe) — 27× was the best
    point tested and the sweep never turned over.
 3. Second seed of control vs winner for a noise floor before scaling up.
-4. Add a KV-cache decoding path, since `screening.py` raises on cached
-   generation and the benchmarks need it.
+4. ~~Add a KV-cache decoding path~~ **done 2026-12-06** (CPU-verified); next
+   GPU session should confirm cuda-graph decode + measure per-token latency
+   against the GQA baseline, then the benchmark harness can use it.
 5. **P5:** ask the professor for the full-run allocation on the screening
    candidate — tuned schedule pre-registered, tuning budget disclosed, and
    the fused-core disclosure attached (P2/P3 records + the nano stability
@@ -75,11 +90,24 @@ predicted bound).
    the stated numerical tolerance).
 6. Next rental: follow `docs/VAST_3090.md` §8 — rebuild the pilot stream on
    the box (~15 min, hash-gated), then P0–P4 in one uninterrupted session.
+   For the 10+ hour run: `docs/BOX_CHECKLIST.md` is the once-per-instance
+   do-list (commit and push first — `vast_provision.sh` now defaults to this
+   fork's `main`, which is the only ref carrying `tracking.py`,
+   `watch_run.py` and the scaled-vehicle checkpoint/resume). Add
+   `--wandb online` after one `wandb login`, keep `watch_run.py` polling from a
+   synced copy, and set `--checkpoint-minutes` (default 20) to what you can
+   afford to lose; `--resume <out-dir>/latest.pt` continues the same
+   trajectory.
 
 ## Open caveats
 
 - Single-seed, nano-scale, development-set evidence only.
-- Screening has **no KV-cache path** (benchmarks need the adapter first).
+- Screening's KV-cache decoding path is **CPU-verified, GPU-unverified**: FP32
+  per-head keys/values, dense cache with a hard window mask (exact, since the
+  cosine reaches zero). Cached prefill and single-token decode match the
+  fresh-window forward; the CUDA-graph/`inference.KVGenerator` half and any
+  per-token latency number have not run on a GPU. Cache is ~5x the GQA
+  baseline's (94 MB vs 19 MB per 2048-token sequence at the full preset).
 - `nano-screening-fused-3090` is a stability run: reservoir-on vehicle
   default, mb16×5, 3090/torch 2.8.0+cu128 — its CE is context only and not
   comparable to the eager arms.
@@ -100,5 +128,10 @@ predicted bound).
   a Track-C comparison.
 - `test_prepare_data` cannot run under the student's local pyenv python
   (missing `tokenizers`); run the suite in the box venv or install the dep.
+- The W&B mirror is CPU-tested against a stub only: no call has reached the
+  real service from this machine, and `train.py`'s `main()` (as opposed to
+  `scaling/train_scaled.py`) is only parser-checked locally. Confirm both with
+  one short run at the start of the next rental, before leaving a long job
+  unattended.
 - Throughput comparisons are valid only within a same-session matched pair
   (the 54k tok/s fused nano number has no same-session eager pair yet).

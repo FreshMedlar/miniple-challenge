@@ -2,6 +2,9 @@
 # Default 3B-token single-GPU recipe, initialized from scratch. Pass --resume PATH to continue a checkpoint.
 # Set SCREENING=1 to train the Track-A screening candidate (adds --screening; see
 # screening.py).
+# Set WANDB=online (or offline) to mirror metrics.jsonl to Weights & Biases;
+# WANDB_PROJECT and WANDB_RUN_NAME override the project and run name. See
+# tracking.py and docs/VAST_3090.md §9.
 # Default is the unchanged baseline.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -66,6 +69,13 @@ screening_args=()
 if [[ "${SCREENING:-0}" == "1" ]]; then
   screening_args=(--screening)
 fi
+wandb_args=()
+if [[ -n "${WANDB:-}" && "${WANDB}" != "off" ]]; then
+  wandb_args=(--wandb "$WANDB" --wandb-project "${WANDB_PROJECT:-miniple}")
+  if [[ -n "${WANDB_RUN_NAME:-}" ]]; then
+    wandb_args+=(--wandb-run-name "$WANDB_RUN_NAME")
+  fi
+fi
 "$python_bin" -u train.py --data-dir "$data_dir" --out-dir "$out_dir" \
   --stage1-tokens "$stage1_tokens" --decay-tokens "$decay_tokens" \
   --mix-start-tokens "$mix_start_tokens" \
@@ -75,6 +85,6 @@ fi
   --sampled-softmax pr360 --full-softmax-at-decay \
   --compile --compile-mode max-autotune-no-cudagraphs \
   --log-interval 10 --eval-interval 250 --eval-sequences 128 --save-interval 1000 --seed 1337 \
-  "${screening_args[@]}" \
+  "${screening_args[@]}" "${wandb_args[@]}" \
   "$@" 2>&1 | tee -a "$out_dir/train.log"
 printf '%s\n' complete >"$out_dir/status"

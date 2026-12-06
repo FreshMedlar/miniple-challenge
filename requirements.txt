@@ -6,3 +6,5 @@ datasets==5.0.1
 tqdm>=4.66
 huggingface_hub>=0.24
 matplotlib>=3.8
+# Optional live monitoring (--wandb online|offline in train.py); inert when off.
+wandb>=0.18

@@ -195,6 +195,13 @@ class GQAAttention(nn.Module):
         return (_FLASH_ATTN_AVAILABLE and x.is_cuda
                 and x.dtype in {torch.float16, torch.bfloat16})
 
+    def allocate_cache(self, batch_size: int, device, dtype=None):
+        """One (key, value) pair per block, in the inference dtype."""
+        dtype = self.q_norm.weight.dtype if dtype is None else dtype
+        shape = (batch_size, self.cfg.max_seq_len, self.cfg.n_kv_heads, self.cfg.head_dim)
+        return (torch.empty(shape, device=device, dtype=dtype),
+                torch.empty(shape, device=device, dtype=dtype))
+
     def forward(self, x: torch.Tensor, local_mask: Optional[torch.Tensor],
                 kv_cache=None, cache_lengths=None) -> torch.Tensor:
         b, t, _ = x.shape
@@ -427,6 +434,17 @@ class MiniPLE(nn.Module):
         if cache_lengths is not None:
             cache_lengths.add_(t)
         return hidden
+
+    def new_kv_cache(self, batch_size: int):
+        """Allocate one cache per block; each attention module picks its layout.
+
+        GQA keeps two [B, seq, kv_heads, head_dim] tensors in the model dtype for
+        FlashAttention's cached kernel; screening keeps FP32 per-head keys and
+        values instead. Callers only ever pass the result back in.
+        """
+        weight = self.token_embedding.weight
+        return [block.attn.allocate_cache(batch_size, weight.device, weight.dtype)
+                for block in self.blocks]
 
     def forward_cached(self, input_ids: torch.Tensor, kv_cache, cache_lengths) -> torch.Tensor:
         """Append tokens to the inference cache and project only the final position.

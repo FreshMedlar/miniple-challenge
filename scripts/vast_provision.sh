@@ -16,17 +16,23 @@
 # a GPU timer).
 #
 # Env overrides:
-#   REPO_URL        git remote to clone            (default: the course repo)
-#   REPO_REF        branch/tag to check out       (default: v1.1.0)
+#   REPO_URL        git remote to clone            (default: this project's fork)
+#   REPO_REF        branch/tag to check out       (default: main - the branch
+#                   that carries the working code, not the v1.1.0 release; the
+#                   release predates tracking.py, watch_run.py, the --wandb
+#                   flags and the scaled-vehicle checkpoint/resume)
 #   REPO_DIR        checkout location             (default: /workspace/miniple-challenge)
+#   UPDATE_REPO     1 to fast-forward an existing checkout to REPO_REF (default
+#                   1; never force-resets, so a local change is reported, not lost)
 #   PYTHON_BIN      interpreter with Python 3.12  (autodetected otherwise)
 #   PREPARE_DATA    1 to also build data/ultrafineweb_3b (default 0)
 #   RUN_TESTS       0 to skip the CPU unit tests  (default 1)
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/spindro/miniple-challenge.git}"
-REPO_REF="${REPO_REF:-v1.1.0}"
+REPO_URL="${REPO_URL:-https://github.com/FreshMedlar/miniple-challenge.git}"
+REPO_REF="${REPO_REF:-main}"
 REPO_DIR="${REPO_DIR:-/workspace/miniple-challenge}"
+UPDATE_REPO="${UPDATE_REPO:-1}"
 PREPARE_DATA="${PREPARE_DATA:-0}"
 RUN_TESTS="${RUN_TESTS:-1}"
 
@@ -37,8 +43,29 @@ die() { log "FAILED: $*"; exit 1; }
   || die "this repo requires Linux x86_64 (scripts/install.sh asserts it)"
 
 # --- repo -------------------------------------------------------------------
+# The box must run the branch that has the code the session is about, and the
+# exact commit must reach the record (docs/PROTOCOL.md asks for the source
+# revision), so the checkout is resolved and reported explicitly.
 if [[ -d "$REPO_DIR/.git" ]]; then
-  log "repo already present at $REPO_DIR; leaving the checkout untouched"
+  if [[ "$UPDATE_REPO" == 1 ]]; then
+    log "updating existing checkout at $REPO_DIR to $REPO_REF"
+    git -C "$REPO_DIR" fetch --all --tags --prune \
+      || log "fetch failed (transient egress?); using the checkout as-is"
+    # Branches fast-forward; tags are immutable and only need the checkout.
+    if git -C "$REPO_DIR" rev-parse --verify --quiet "$REPO_REF" >/dev/null \
+        || git -C "$REPO_DIR" rev-parse --verify --quiet "origin/$REPO_REF" >/dev/null; then
+      git -C "$REPO_DIR" checkout --quiet "$REPO_REF" \
+        || log "checkout of $REPO_REF failed (local changes?); leaving the checkout as-is"
+      if git -C "$REPO_DIR" rev-parse --verify --quiet "refs/remotes/origin/$REPO_REF" >/dev/null; then
+        git -C "$REPO_DIR" merge --ff-only "origin/$REPO_REF" \
+          || log "cannot fast-forward to origin/$REPO_REF (local commits or edits); leaving it as-is"
+      fi
+    else
+      log "$REPO_REF is not available in $REPO_DIR; leaving the checkout as-is"
+    fi
+  else
+    log "repo already present at $REPO_DIR (UPDATE_REPO=0); leaving it untouched"
+  fi
 else
   mkdir -p "$(dirname "$REPO_DIR")"
   log "cloning $REPO_URL ($REPO_REF) into $REPO_DIR"
@@ -46,6 +73,10 @@ else
     || die "clone failed - is the repository reachable from this instance?"
 fi
 cd "$REPO_DIR"
+log "checkout: $(git rev-parse HEAD) on $(git rev-parse --abbrev-ref HEAD) ($(git describe --tags --always --dirty 2>/dev/null || echo untagged))"
+if [[ -n "$(git status --porcelain)" ]]; then
+  log "WARNING: the checkout is dirty; the run is not reproducible from $REPO_REF alone"
+fi
 
 # --- interpreter ------------------------------------------------------------
 # The FlashAttention wheel is cp312-only, so Python 3.12 is mandatory and is
