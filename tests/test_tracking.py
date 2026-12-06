@@ -106,7 +106,10 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(self._stderr.getvalue(), "")
 
     def test_missing_package_disables_with_one_warning(self):
-        sys.modules.pop("wandb", None)
+        # A None entry makes ``import wandb`` raise ImportError even on hosts
+        # where the package is installed; popping only clears the cache, and
+        # the fresh import inside Tracker would succeed there.
+        sys.modules["wandb"] = None
         with contextlib.redirect_stderr(self._stderr):
             tracker = Tracker("offline")
         self.assertEqual(tracker.mode, "off")
