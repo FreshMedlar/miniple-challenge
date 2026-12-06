@@ -49,9 +49,9 @@ monitoring protocol, resume command, standing instructions). Full history:
 - Baseline control CE **3.0082439556717873** at 2,999,910,400 tokens is the
   frozen A-metric reference; the 3B screening run's final CE compares
   against it.
-- Weights are gitignored, never push. `main` = `d4e3413` (level with
-  `origin/main` after the session push) plus this session's doc/probe
-  commits (unpushed).
+- Weights are gitignored, never push. `main` is at the session's latest
+  (handoff + launch record + endpoint revert), pushed to `origin/main`,
+  and the box checkout is pulled level with it.
 
 ## Key numbers (3090, pilot stream, seed 1337 unless noted)
 
