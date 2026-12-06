@@ -1086,3 +1086,61 @@ entry was written; its final CE is not yet a number. The bracket tuned peak
 LR on 6.55M-token probes — the 50M continuation supports transfer but only
 the 3B run is the registered comparison against the frozen baseline CE
 3.0082439556717873.
+
+## 2026-12-06 (5) — The 3B screening run: gate fired, run in flight
+
+The full-stream prep finished in **1 h 52 min** (15:41:53–17:33:58 UTC, vs the
+2.25 h reference), validate-data-only passed, and **all six SHA256s matched**
+`baselines/3b/data.sha256` (stage1_l2, decay_l2, decay_l3_qa, decay_l3_style,
+tokenizer, val_l2) — the A/B byte-parity precondition for comparing against
+the frozen baseline. The on-box gate then launched the pre-registered run at
+**17:34:12 UTC**:
+
+```
+env SCREENING_CORE_BACKEND=triton python -u train.py \
+  --data-dir data/ultrafineweb_3b --out-dir runs/screening_3b_lr9x \
+  --lr 5.4e-3 --screening --screening-fused \
+  --attn flash --loss-backend liger --dtype bf16 \
+  --compile --compile-mode max-autotune-no-cudagraphs \
+  --wandb online --wandb-run-name screening_3b_lr9x
+```
+
+with canonical defaults elsewhere (mb20×ga4 = 163,840 tokens/update, warmup
+10M, eval every 250 updates on the frozen 128×2048 protocol, `latest.pt`
+every 1000 updates, seed 1337, scratch). W&B mirrors online to the student's
+instance (project `miniple`).
+
+**Measured in flight** (3090, torch 2.8.0+cu128): throughput climbs from
+~33k tok/s to a steady **~40.8k tok/s** after the first hour (autotune cache
++ page-cache warm-up), peak memory a flat **22.72 GiB**, grad norms 0.15–0.5
+at the 9× peak LR (no instability — the screening-stability claim holds).
+`init.pt` wrote correctly on GPU (caveat closed). ETA at 18,310 updates:
+~14:00–15:00 UTC Dec 7 (~20.5 h total).
+
+**Step-matched validation CE vs the baseline's own curve** (same steps, same
+frozen protocol, same data prefix; baseline values from
+`baselines/3b/metrics.jsonl`):
+
+| Step | Tokens | Baseline | Screening @9× | Gap |
+|---|---|---|---|---|
+| 250 | 41M | 5.4370 | 5.9697 | +0.53 |
+| 500 | 82M | 4.4070 | 5.2357 | +0.83 |
+| 750 | 123M | 4.0432 | 4.5624 | +0.52 |
+| 1000 | 164M | 3.8724 | 4.0873 | +0.21 |
+| 1500 | 246M | 3.6908 | 3.7884 | +0.13 |
+| 2000 | 328M | 3.5943 | 3.6547 | +0.06 |
+| 2750 | 451M | 3.4956 | 3.5409 | +0.08 |
+| 3500 | 573M | 3.4433 | 3.4774 | +0.03 |
+| 4250 | 696M | 3.4020 | 3.4251 | +0.02 |
+| 5000 | 819M | 3.3608 | 3.3818 | +0.02 |
+
+The early lag is the expected WSD cost of holding 9×; the gap settled near
++0.02 CE and the stable-phase descent rates are matched. The endpoint
+verdict belongs to the 900M-token cooldown (steps 12,817–18,310), not to
+these mid-run numbers; a loss against 3.0082439556717873 would be a legitimate
+finding (and would bound the bracket methodology: the 6.55M-token probe
+optimum does not necessarily optimize the full budget).
+
+**Handoff:** `docs/HANDOFF_2026-12-06.md` carries the run position, the
+monitoring protocol, the resume command, and the standing instructions for
+whoever takes the session over.

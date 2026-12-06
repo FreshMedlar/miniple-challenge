@@ -1,8 +1,10 @@
 # STATUS — read this first
 
-Last updated: 2026-12-06 (4) — third 3090 rental: full-scale LR answer
-(9× = 5.4e-3 pre-registered), KV decode GPU-verified, and the full 3B
-screening run launched behind a hash gate. Full history and reasoning:
+Last updated: 2026-12-06 (5), ~23:30 UTC — the 3B screening run is **in
+flight** on the rented 3090 (launched 17:34 UTC; step ~5,140/18,310, ~842M
+tokens, ~40.8k tok/s, ETA ~14:00–15:00 UTC Dec 7). The handoff for whoever
+continues the session is **`docs/HANDOFF_2026-12-06.md`** (run position,
+monitoring protocol, resume command, standing instructions). Full history:
 `docs/EXPERIMENT_LOG.md`.
 
 ## Situation
@@ -19,15 +21,16 @@ screening run launched behind a hash gate. Full history and reasoning:
   Nano-scale turnover (81×–104×) does NOT transfer to the full preset; the
   paper's fixed 0.0625 is measurably worse here. A 50M continuation at 9×
   reached val CE **5.6650**, confirming the ranking at 5× the probe budget.
-- **3B run (in flight on the rented 3090):** full `data/ultrafineweb_3b` was
-  rebuilt on-box (2.25 h reference); a gate launches
-  `runs/screening_3b_lr9x` only after `--validate-data-only` and **all four
-  training-stream SHA256s** pass. Config: `train.py --lr 5.4e-3 --screening
-  --screening-fused --attn flash --loss-backend liger --dtype bf16 --compile
+- **3B run (in flight on the rented 3090):** `data/ultrafineweb_3b` was
+  rebuilt on-box (1 h 52 min); `--validate-data-only` passed and **all six
+  SHA256s matched**; the gate launched `runs/screening_3b_lr9x` at 17:34:12
+  UTC. Config: `train.py --lr 5.4e-3 --screening --screening-fused --attn
+  flash --loss-backend liger --dtype bf16 --compile
   max-autotune-no-cudagraphs --wandb online`, canonical defaults elsewhere
   (mb20×ga4 = the tuned 163,840-token batch, warmup 10M, `latest.pt` every
-  1000 updates, seed 1337). Expected ~25–26 h at ~34k tok/s (22.7 GiB peak,
-  validated end-to-end by the train.py mini probe).
+  1000 updates, seed 1337). Measured: ~40.8k tok/s steady, 22.72 GiB flat,
+  grads calm at 9×; step-matched val-CE gap vs the baseline settled at
+  ~+0.02 after the early WSD lag.
 - **Nano matched pair at 27× (two seeds):** GQA 5.8829/5.8784 vs screening
   5.9358/5.9377 — GQA wins by ~0.055 (~25× seed noise) at 27×. The 6600 XT's
   5.7017 did not reproduce on the 3090 (+0.234 drift): 40-step probes
@@ -64,18 +67,18 @@ screening run launched behind a hash gate. Full history and reasoning:
 
 ## Next steps (in order)
 
-1. **Monitor `runs/screening_3b_lr9x`** (~25–26 h): the cron loop checks the
-   gate fired, hashes passed, then step progress/val CE; watch disk and the
-   wandb mirror. On a crash: `--resume runs/screening_3b_lr9x/latest.pt`
-   continues the same trajectory.
+1. **Continue monitoring `runs/screening_3b_lr9x` per
+   `docs/HANDOFF_2026-12-06.md`** (~40.8k tok/s, ~14:00–15:00 UTC Dec 7
+   finish): chain/run logs, val CE per 250 updates, disk, wandb mirror. On a
+   crash: same command + `--resume runs/screening_3b_lr9x/latest.pt`. Do not
+   abort or re-tune on mid-run numbers; the cooldown (step 12,817+) decides.
 2. When it finishes: record the final val CE against the frozen baseline
-   3.0082439556717873 (raw + normalized accuracy under correct names),
-   harvest `runs/screening_3b_lr9x` (metrics + `latest.pt` per preference),
-   append EXPERIMENT_LOG, update this file.
-3. Push this session's commits (docs, `scripts/kv_decode_probe.py`) — needs
-   the student's OK (the session push `d4e3413` is already used).
-4. Rental wrap-up: the student chooses stop (disk persists; port changes on
-   restart) vs destroy after the harvest is confirmed complete.
+   3.0082439556717873 (a loss is a legitimate finding — it bounds the probe
+   methodology), harvest `runs/screening_3b_lr9x`, append EXPERIMENT_LOG,
+   update this file, commit/push, pull on the box.
+3. Rental wrap-up: the student chooses stop vs destroy only after the
+   harvest is confirmed complete (their standing instruction: never stop or
+   destroy while the run is alive).
 
 ## Open caveats
 
