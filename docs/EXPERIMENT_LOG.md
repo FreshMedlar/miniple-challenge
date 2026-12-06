@@ -995,3 +995,94 @@ preset's shapes (T=2048, 8 heads, 16 key dims) the old and new formulas are
 signs, i.e. noise — and MiPE is 0.9% of one attention layer (0.26 ms against
 29 ms at B=2, T=512 on CPU). Existing arms stay comparable; nothing needs
 re-running because of this change.
+
+## 2026-12-06 (4) — Third rental (vast.ai RTX 3090, `ssh -p 10618 root@198.44.98.101`): full-scale LR answer, KV decode verified, 3B run launched
+
+**Scope set by the student:** train the screening recipe (152,392,240 params,
+3B tokens) with an optimally tuned learning rate; the GQA/standard-transformer
+side is not of interest (the planned P0d-mini repeat was skipped by request).
+All sweeps mirrored to W&B (student login on the box; project `miniple`).
+
+**Environment.** Provisioning per `docs/VAST_3090.md` §8; the CPU-test gate
+failed on a non-hermetic missing-wandb test on hosts with wandb installed —
+fixed in commit `d4e3413` (session's push; box pulled), 87/87 pass. Pilot
+stream rebuilt on-box with the pinned preparation versions; **all five SHA256s
+matched for the first time** (the 2026-12-02 session ended with
+`decay_l3_style.bin` incomplete). All arms below ran on the pilot stream
+(200M+20M tokens), same bytes, same box, same session — matched pairs only.
+
+**Throughput and memory (full preset, same box).**
+
+| Arm | tok/s | Peak | Note |
+|---|---|---|---|
+| eager GQA (P0a) | 29,357 | 9.9 GiB | reference |
+| GQA `reduce-overhead` / `max-autotune` (P0b/c) | — | — | **cudagraphs refuted on GA102**: the mark-step fix (`train_scaled.py:385`) does not save the pattern; recorded negative |
+| eager screening mb1 (P1) | 5,974 | 18.97 GiB | **only fitting eager batch** |
+| eager screening mb2 | OOM | — | true OOM |
+| eager screening mb8 / mb4 (P1) | — | — | **invalid probes** (my token-budget error: <4 updates); disclosed, not measurements |
+| fused screening mb8 (P4) | 20,987 | 2.89 GiB | **3.5× eager**; passes backward-parity and determinism gates |
+| fused screening mb16 (incl. `expandable_segments`) | OOM | — | twice; mb8 is the largest fitting fused batch |
+| train.py screening mini (mb20×ga4, max-autotune-no-cudagraphs) | ~34,000 | 22.7 GiB | first-ever train.py+screening+fused+compile run; sampled softmax, mix_start branch, decay full-softmax switch, init.pt write all exercised |
+
+**Nano scale (24.9M tokens, matched pair at 27×, two seeds).** GQA
+5.8829 / 5.8784 vs screening 5.9358 / 5.9377 — **GQA wins by ~0.055 at 27×,
+about 25× the seed noise**. This closes the 2026-12-02 question
+("screening @27× = 5.7017" on the 6600 XT): that number **did not reproduce on
+the 3090** (+0.234 drift); 40-step probes transfer across platforms, long
+runs do not. Nano LR probe sweep: 1×→9.047, 3×→7.400, 9×→6.671, 27×→6.436,
+81×→6.390, 104×→6.389 — turnover at 81×–104× **at nano scale**.
+
+**Full-preset LR bracket (6.55M tokens/arm, 40 updates, mb8×ga10 fused,
+seed 1337) — the objective's answer.**
+
+| LR | final val CE |
+|---|---|
+| 1× (6e-4) | 6.7346 |
+| 3× | 6.3688 |
+| 6× | 6.2116 |
+| **9× (5.4e-3)** | **6.1814** |
+| 12× | 6.1840 (tie) |
+| 27× | 6.2566 |
+| 81× | 6.2386 |
+| 104× (6.25e-2) | 6.2204 |
+
+**Optimum 9×–12×; pre-registered peak 5.4e-3 (9×).** The nano turnover
+(81×–104×) does **not** transfer to the full preset, and the paper's fixed
+0.0625 (≈104×) is measurably worse at this scale/budget. Continuation at 9×
+to 50M tokens: final val CE **5.6650** (steady 20.5k tok/s; mid-run 5.80 →
+5.75 → 5.72) — the bracket ranking holds at 5× the probe budget.
+
+**KV decode probe (`scripts/kv_decode_probe.py`).** Two earlier attempts
+failed on my API misuse (forward_cached returns last-position logits only)
+and on inductor; the corrected probe ran both arms eager + CUDA-graph capture
+under training's autocast(bf16). **Screening decode works on GPU**: graph
+captured, cached-vs-fresh max abs diff **0.0**, 4.92 ms/token vs GQA
+2.90 (compiled GQA leg: 1.26 ms/token); cache 188.7 MB vs 37.7 MB per
+(b=2, 2048) — the predicted 5×. Negative: inductor max-autotune cannot
+compile the screening cached-decode graph on this stack (Triton
+CompilationError in the generated index arithmetic; one autotune choice also
+exceeds GA102 shared memory, 131072 > 101376 bytes).
+
+**Full 3B run.** The full `data/ultrafineweb_3b` stream was **not** on the
+box (only mini + pilot); per the runbook it must be rebuilt on-box (reference
+record: 2.25 h). Launched detached with retry budget; a gate holds the run
+until `--validate-data-only` and **all four training-stream SHA256s** pass,
+then auto-launches the pre-registered configuration chosen by the student
+(fast arm): `train.py --data-dir data/ultrafineweb_3b --out-dir
+runs/screening_3b_lr9x --lr 5.4e-3 --screening --screening-fused --attn flash
+--loss-backend liger --dtype bf16 --compile --compile-mode
+max-autotune-no-cudagraphs --wandb online` with canonical defaults elsewhere
+(mb20×ga4 = the tuned 163,840-token batch, warmup 10M, eval every 250
+updates, `latest.pt` every 1000, seed 1337). Expected wall ~25–26 h at ~34k
+tok/s (the student declined the mb8-eager arm, ~40–41 h).
+
+**Harvest.** All chain logs, arm logs, launcher scripts, probe scripts and
+metrics-only run records are in `artifacts/box-logs-2026-12-06/` (121 files,
+`manifest.txt` SHA256s); weights excluded. `scripts/kv_decode_probe.py` is
+the committed, corrected probe.
+
+**Not verified.** The 3B run's SHA256 gate and launch had not fired when this
+entry was written; its final CE is not yet a number. The bracket tuned peak
+LR on 6.55M-token probes — the 50M continuation supports transfer but only
+the 3B run is the registered comparison against the frozen baseline CE
+3.0082439556717873.

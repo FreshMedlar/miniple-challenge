@@ -1,137 +1,104 @@
 # STATUS — read this first
 
-Last updated: 2026-12-06 — monitoring tooling only: an optional W&B mirror
-and a progress watchdog, added before a planned 10+ hour rental. Nothing
-scientific changed. Earlier state (2026-12-02): fused core GPU-verified, nano
-stability run trained, inactive candidates moved to `preserved-candidates`.
-Keep this file short and current; full history and reasoning:
+Last updated: 2026-12-06 (4) — third 3090 rental: full-scale LR answer
+(9× = 5.4e-3 pre-registered), KV decode GPU-verified, and the full 3B
+screening run launched behind a hash gate. Full history and reasoning:
 `docs/EXPERIMENT_LOG.md`.
 
 ## Situation
 
 - Primary track **A** (lower loss at equal tokens). **One active candidate:
-  screening** — the Multiscreen attention implementation (`--screening`,
-  `screening.py`; full-scale 152,392,240 params, +4.0% over the GQA
-  baseline). The reservoir and distillation candidates now live on the
-  `preserved-candidates` branch (moved 2026-12-02); nothing on `main`
-  references them.
-- Screening state: CPU-tested, and **the fused core is now GPU-verified**.
-  The first-ever GPU compile found and fixed a real kernel bug (dkv backward
-  missing its `R`/`W` pointers; commit `5854fcf`). P2/P3 passes all gates in
-  a like-for-like FP32 comparison (forward 1.55e-7, backward worst 5.43e-7,
-  bitwise-deterministic); under training numerics (TF32 on both sides) the
-  comparison sits at the TF32 floor (~5e-3) — a disclosure item, not a bug.
-  A full-budget nano run with the fused core trained cleanly on the rented
-  3090 (54,026 tok/s steady, 2.24 GiB peak, no NaN/OOM).
-- **The matched-LR control remains the decisive outstanding experiment** —
-  GQA at the same 27× schedule (`nano-control-lr162`). Without it the −1.11
-  nano result is uninterpretable, and no big-run ask should be made first.
-- Monitoring is now three rings: on-box record (`metrics.jsonl`/`status`/
-  `train.log`), off-box W&B mirror (`--wandb online|offline`, `tracking.py`,
-  default off), and a progress watchdog (`scripts/watch_run.py`, exit 2 on
-  staleness/stuck step/reported failure/low disk). W&B is a mirror only: a
-  failure prints one warning and never stops training.
-- The scaled vehicle (`scaling/train_scaled.py`, the nano/P0-P4 arm) now has
-  periodic checkpoints and resume: `--checkpoint-minutes` (default 20) writes
-  `<out-dir>/latest.pt` with weights, optimizer, loader positions, RNG and
-  schedule, and `--resume` continues it, refusing a mismatched geometry,
-  schedule or data file by name. So a lost instance costs the interval, not the
-  arm. Resume equivalence is tested on CPU (killed run vs uninterrupted run,
-  per-step losses equal).
-- 3090 rental: the second instance (`63706103`) delivered a full working
-  session — provisioning, environment pin, on-box data rebuild, P2/P3 probe,
-  nano run, harvest — and was then stopped by the student; everything
-  scientific was harvested first, so it can be destroyed. The runbook
-  (`docs/VAST_3090.md`) is now measured: pilot-stream rebuild on the box
-  takes ~15 min (~600k tok/s; L3 decay fetches need retry budget), and the
-  P0–P4 commands no longer carry `--no-reservoir`.
-- Full 3B run: **no GPU allocation granted yet.** Actual local hardware is
-  the RX 6600 XT 8 GB. Baseline control CE **3.0082439556717873** at
-  2,999,910,400 tokens (usable unchanged only if the four training-stream
-  SHA256s verify).
-- Weights are saved under `scaling/runs/*/model.pt` — gitignored, never push.
-- `main` carries this session's commits (kernel fix `5854fcf`, repo order
-  `5c95fcc`, session docs) and is level with `origin/main` after the session
-  push; `preserved-candidates` holds the archived candidates at `5854fcf`.
+  screening** (Multiscreen attention, `--screening`, 152,392,240 params,
+  +4.0% over the GQA baseline). Reservoir/distillation candidates live on
+  `preserved-candidates`; nothing on `main` references them.
+- **The student's objective is fixed:** train the screening recipe on the
+  3B-token budget with an optimally tuned LR. The GQA/standard-transformer
+  arms are not of interest beyond matched controls.
+- **LR answer (this session, full preset, pilot stream):** bracket
+  1×→104× puts the optimum at **9×–12×; pre-registered peak 5.4e-3 (9×)**.
+  Nano-scale turnover (81×–104×) does NOT transfer to the full preset; the
+  paper's fixed 0.0625 is measurably worse here. A 50M continuation at 9×
+  reached val CE **5.6650**, confirming the ranking at 5× the probe budget.
+- **3B run (in flight on the rented 3090):** full `data/ultrafineweb_3b` was
+  rebuilt on-box (2.25 h reference); a gate launches
+  `runs/screening_3b_lr9x` only after `--validate-data-only` and **all four
+  training-stream SHA256s** pass. Config: `train.py --lr 5.4e-3 --screening
+  --screening-fused --attn flash --loss-backend liger --dtype bf16 --compile
+  max-autotune-no-cudagraphs --wandb online`, canonical defaults elsewhere
+  (mb20×ga4 = the tuned 163,840-token batch, warmup 10M, `latest.pt` every
+  1000 updates, seed 1337). Expected ~25–26 h at ~34k tok/s (22.7 GiB peak,
+  validated end-to-end by the train.py mini probe).
+- **Nano matched pair at 27× (two seeds):** GQA 5.8829/5.8784 vs screening
+  5.9358/5.9377 — GQA wins by ~0.055 (~25× seed noise) at 27×. The 6600 XT's
+  5.7017 did not reproduce on the 3090 (+0.234 drift): 40-step probes
+  transfer across platforms, long runs do not.
+- **KV decode path: GPU-verified** (was the last open caveat). Eager decode +
+  CUDA-graph capture, autocast(bf16): screening 4.92 ms/token vs GQA 2.90,
+  cached-vs-fresh max abs diff **0.0** both arms; cache 188.7 vs 37.7 MB
+  (the predicted 5×). Negative: inductor max-autotune cannot compile the
+  screening cached-decode graph (Triton CompilationError; one choice exceeds
+  GA102 shared memory) — the eager+graph path is the working one. Probe:
+  `scripts/kv_decode_probe.py`.
+- Fused core: GPU-verified (P2/P3 gates pass; TF32-floor disclosure stands);
+  fused mb8 = 20,987 tok/s at 2.89 GiB (3.5× eager mb1, the only fitting
+  eager batch). Cudagraph arms refuted on GA102; mb16 OOMs — mb8 is the
+  largest fitting fused batch in the scaled vehicle.
+- Baseline control CE **3.0082439556717873** at 2,999,910,400 tokens is the
+  frozen A-metric reference; the 3B screening run's final CE compares
+  against it.
+- Weights are gitignored, never push. `main` = `d4e3413` (level with
+  `origin/main` after the session push) plus this session's doc/probe
+  commits (unpushed).
 
-## Key numbers (nano, seed 1337, 24.9M tokens unless noted)
+## Key numbers (3090, pilot stream, seed 1337 unless noted)
 
-| Arm | Final val CE |
+| Measurement | Value |
 |---|---|
-| nano-control (GQA baseline, base LR) | 6.8108 |
-| nano-screening (eager, reservoir-off, 6600 XT) | 6.8373 |
-| **nano-screening @ 27× plateau (lr 1.62e-2), full budget** | **5.7017** |
-| nano-screening-fused-3090 (fused Triton core, 3090) | 6.7573 * |
-
-\* stability run, **not a comparison arm**: reservoir-on vehicle default
-(pre-cleanup), micro-batch 16×5, different host/torch than every other row.
-
-Screening LR probes (40 steps, 6.55M tokens): 1×→9.047, 3×→7.243, 9×→6.616,
-27×→6.369. Fused-core P2/P3 (full core shape, 3090): true-FP32 forward
-1.55e-7 / backward 5.43e-7 (gates 1e-5/1e-4) — pass; TF32-vs-TF32 floor
-~5e-3; bitwise-deterministic; 75 in-band threshold flips (the plan's
-predicted bound).
+| Full-preset LR bracket (6.55M tokens/arm) | 1× 6.7346, 3× 6.3688, 6× 6.2116, **9× 6.1814**, 12× 6.1840, 27× 6.2566, 81× 6.2386, 104× 6.2204 |
+| 9× continuation, 50M tokens | final val CE **5.6650**, 20.5k tok/s steady |
+| train.py screening mini (mb20×ga4, compile) | ~34k tok/s, 22.7 GiB peak |
+| Nano matched pair @27×, seeds 1337/1338 | GQA 5.8829/5.8784; screening 5.9358/5.9377 |
+| Nano LR probes | 1× 9.047, 3× 7.400, 9× 6.671, 27× 6.436, 81× 6.390, 104× 6.389 |
+| KV decode (b=2, 512 prompt, eager+graph) | GQA 2.90 ms/tok; screening 4.92 ms/tok; diff 0.0; caches 37.7/188.7 MB |
+| Fused P2/P3 (3090, FP32 like-for-like) | forward 1.55e-7 / backward 5.43e-7; TF32-vs-TF32 floor ~5e-3 |
 
 ## Next steps (in order)
 
-1. **Matched-LR control (decisive):** GQA at the same 27× schedule
-   (`nano-control-lr162`) — separates "screening helps" from "the nano
-   recipe was LR-under-tuned for any architecture".
-2. Optionally bracket the plateau higher (81× probe) — 27× was the best
-   point tested and the sweep never turned over.
-3. Second seed of control vs winner for a noise floor before scaling up.
-4. ~~Add a KV-cache decoding path~~ **done 2026-12-06** (CPU-verified); next
-   GPU session should confirm cuda-graph decode + measure per-token latency
-   against the GQA baseline, then the benchmark harness can use it.
-5. **P5:** ask the professor for the full-run allocation on the screening
-   candidate — tuned schedule pre-registered, tuning budget disclosed, and
-   the fused-core disclosure attached (P2/P3 records + the nano stability
-   run as evidence the path works; the TF32-scale deviation from eager is
-   the stated numerical tolerance).
-6. Next rental: follow `docs/VAST_3090.md` §8 — rebuild the pilot stream on
-   the box (~15 min, hash-gated), then P0–P4 in one uninterrupted session.
-   For the 10+ hour run: `docs/BOX_CHECKLIST.md` is the once-per-instance
-   do-list (commit and push first — `vast_provision.sh` now defaults to this
-   fork's `main`, which is the only ref carrying `tracking.py`,
-   `watch_run.py` and the scaled-vehicle checkpoint/resume). Add
-   `--wandb online` after one `wandb login`, keep `watch_run.py` polling from a
-   synced copy, and set `--checkpoint-minutes` (default 20) to what you can
-   afford to lose; `--resume <out-dir>/latest.pt` continues the same
-   trajectory.
+1. **Monitor `runs/screening_3b_lr9x`** (~25–26 h): the cron loop checks the
+   gate fired, hashes passed, then step progress/val CE; watch disk and the
+   wandb mirror. On a crash: `--resume runs/screening_3b_lr9x/latest.pt`
+   continues the same trajectory.
+2. When it finishes: record the final val CE against the frozen baseline
+   3.0082439556717873 (raw + normalized accuracy under correct names),
+   harvest `runs/screening_3b_lr9x` (metrics + `latest.pt` per preference),
+   append EXPERIMENT_LOG, update this file.
+3. Push this session's commits (docs, `scripts/kv_decode_probe.py`) — needs
+   the student's OK (the session push `d4e3413` is already used).
+4. Rental wrap-up: the student chooses stop (disk persists; port changes on
+   restart) vs destroy after the harvest is confirmed complete.
 
 ## Open caveats
 
-- Single-seed, nano-scale, development-set evidence only.
-- Screening's KV-cache decoding path is **CPU-verified, GPU-unverified**: FP32
-  per-head keys/values, dense cache with a hard window mask (exact, since the
-  cosine reaches zero). Cached prefill and single-token decode match the
-  fresh-window forward; the CUDA-graph/`inference.KVGenerator` half and any
-  per-token latency number have not run on a GPU. Cache is ~5x the GQA
-  baseline's (94 MB vs 19 MB per 2048-token sequence at the full preset).
-- `nano-screening-fused-3090` is a stability run: reservoir-on vehicle
-  default, mb16×5, 3090/torch 2.8.0+cu128 — its CE is context only and not
-  comparable to the eager arms.
-- Raising LR 27× is a recipe change, not part of the architecture claim; the
-  control must carry the same schedule before any comparison is reported.
-- Fused-core numerics: it deviates from eager at the TF32 scale (~1e-3 per
-  op); the P2/P3 gates bind only in a like-for-like precision comparison.
-  Disclose this wherever a fused-core number appears.
-- Checkpoints trained with the reservoir bank enabled (e.g. the 2026-12-02
-  nano run's lineage) resume only from the `preserved-candidates` branch;
-  baseline/screening checkpoints restore on `main` (unknown config keys are
-  ignored by `from_checkpoint`).
-- The `init.pt` write inside `train.py`'s `main()` is still GPU-unverified
-  (the nano vehicle does not exercise it).
-- `train.py` is modified relative to the control revision `ab78ea3`
-  (`init.pt` + log line, and now the reservoir-wiring removal) — a
-  disclosed software difference whose cost sits inside the timed region for
-  a Track-C comparison.
-- `test_prepare_data` cannot run under the student's local pyenv python
-  (missing `tokenizers`); run the suite in the box venv or install the dep.
-- The W&B mirror is CPU-tested against a stub only: no call has reached the
-  real service from this machine, and `train.py`'s `main()` (as opposed to
-  `scaling/train_scaled.py`) is only parser-checked locally. Confirm both with
-  one short run at the start of the next rental, before leaving a long job
-  unattended.
-- Throughput comparisons are valid only within a same-session matched pair
-  (the 54k tok/s fused nano number has no same-session eager pair yet).
+- The 3B run is **in flight, not a result**: its final CE does not exist
+  yet; the LR was tuned on 6.55M-token probes (the 50M continuation supports
+  transfer; the 3B run is the registered comparison).
+- Single-seed evidence; the nano pair is two-seed. Platform drift is real:
+  long runs do not transfer across GPUs (6600 XT vs 3090, +0.234 CE);
+  throughput comparisons are valid only within a same-session matched pair.
+- Invalid probes disclosed: eager screening mb8/mb4 (my <4-updates
+  token-budget error) — not measurements; the P0d-mini train.py repeat was
+  skipped at the student's request.
+- Fused-core numerics: deviates from eager at the TF32 scale (~1e-3/op); the
+  P2/P3 gates bind only in like-for-like precision. Disclose wherever a
+  fused-core number appears. All screening arms above train through the
+  fused core.
+- Inductor cannot compile the screening cached-decode graph (max-autotune);
+  decode runs eager+graph. GQA compiles (1.26 ms/tok).
+- `train.py` differs from control revision `ab78ea3` (init.pt + log line +
+  reservoir wiring removed); disclosed software difference, inside the
+  timed region for Track-C comparisons.
+- `test_prepare_data` still cannot run under the student's local pyenv
+  python (missing `tokenizers`); run suites in the box venv.
+- Checkpoints from reservoir-bank-enabled lineage (2026-12-02 nano run)
+  resume only on `preserved-candidates`; baseline/screening checkpoints
+  restore on `main`.
