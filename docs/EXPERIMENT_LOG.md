@@ -1229,3 +1229,21 @@ existence is separately evidenced by the run log line and the
 checkpoint) was deleted as superseded by `final_l3_mix.pt` (step 18,310,
 post-final-validation). The three checkpoints kept and harvested:
 `final_l3_mix.pt`, `stage1_end.pt`, `mix_start.pt`.
+
+**HF mirror (2026-12-07, after the run):** the student's private Hugging Face
+repo `FreshMedlar/miniple-screening-3b` now carries the complete artifact set
+(sizes verified against the box originals):
+
+| File | Bytes | SHA256 |
+|---|---|---|
+| `checkpoints/final_l3_mix.pt` | 1,454,444,959 | `44aa853d141a4aac7ac60dd9198a8af0781c833176fcc0d015c2fad505081277` |
+| `checkpoints/stage1_end.pt` | 1,454,444,395 | `0be74116775a98f3faca5af7feb994a6d940c66f532deddc5d920a38614d53df` |
+| `checkpoints/mix_start.pt` | 1,454,442,613 | `99ea35c6984f2ac3ac1e11fddc9b7661561d576b91485fd1b5b0950cbd2e49b5` |
+| `metrics.jsonl` | 761,504 | (matches the local authoritative copy) |
+| `val_ce_vs_tokens.png` | 132,052 | `e56afaf0978d491eecb5242890c5961975c4986df60117d3bbf0cd5bbb0f190d` |
+
+plus the model-card `README.md`. `REPORT.md` (drafted 2026-12-07) carries the
+full cost attribution: the 2.0× wall time decomposes into ~1.7× algorithmic
+cost (per-head FP32 screens; 5.0× KV bytes = 2.5× per-head elements × 2×
+FP32 forced by threshold exactness) plus ~10–15% kernel headroom on GA102.
+The box is clear to stop once the student chooses to.

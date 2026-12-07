@@ -60,18 +60,17 @@ wrap-up now waits only on the student's stop-vs-destroy decision.
 
 ## Next steps (in order)
 
-1. **Rental wrap-up:** the student chooses stop vs destroy (recommend **stop**
-   — fixed cost either way; the instance holds nothing irreplaceable anymore:
-   the run is harvested locally with SHA256s). Their standing instruction:
-   they decide only after the harvest is confirmed complete — it is.
-2. Optional follow-up analysis if the student wants it: post-hoc LR
-   sensitivity on the harvested checkpoints (e.g. short continuations from
-   `stage1_end.pt` at lower LRs) to test the "9× was too hot for the full
-   budget" hypothesis — a proposal, not a started experiment.
-3. Keep `artifacts/box-logs-2026-12-06/` (session log mirror) and
-   `artifacts/screening_3b_lr9x/` (harvest) out of git; the small records
-   (`metrics.jsonl`, `manifest.json`, `_host/`) are the report material for
-   the final submission.
+1. **Rental wrap-up:** all artifacts are mirrored to the student's private HF
+   repo `FreshMedlar/miniple-screening-3b` (final/stage1_end/mix_start
+   checkpoints with verified SHA256s, metrics.jsonl, plot, model card) — the
+   box holds nothing irreplaceable and is **clear to stop**; the student
+   decides stop vs destroy in their vast.ai panel (recommend **stop**).
+2. Remaining coursework (all local, no GPU needed): fill
+   `templates/result.json` from the recorded numbers, review/submit
+   `REPORT.md` (drafted, commit `7e67a30`), and the brief demonstration.
+3. Optional follow-up if the student wants it: matched decay continuations
+   from the harvested `stage1_end.pt` at lower LRs to isolate the
+   schedule confound — a proposal, not a started experiment.
 
 ## Open caveats
 
