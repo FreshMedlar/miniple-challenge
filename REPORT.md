@@ -175,6 +175,20 @@ length-robust and the baseline is not. Single seed, training-stream bytes,
 packed windows crossing document boundaries; full profile and mechanism
 table in `length_extrapolation_16k.json` (HF repo root + local artifacts).
 
+**Collapse search (screening only):** on a fresh disjoint-window family
+(offset 1.1e9, stride 65,536), screening stays flat through 65,536 = 32×
+the trained window — means 2.862/2.945/2.936/2.957/2.892 at
+2048/8192/16384/32768/65536, bin profile 2.03–3.56 with no position trend,
+32k and 64k profiles identical at shared positions. Past 32k every head's
+window (max 19,313) is saturated, so predictions are stationary and
+**no collapse point exists up to 64k**; the only ceiling is the
+implementation's unused O(T²) local-mask buffer. (The learned widths
+exceeding 2048 is expected: the window is a free per-head scalar —
+initialized at 2048 for global heads — and training identified "wide +
+flat + selective" shapes; the value beyond the training range is only
+weakly identified, while the distance-window function it defines is
+exact.)
+
 ## Why the candidate cost 2.0× the wall time (attribution analysis)
 
 Same GPU (RTX 3090), same token budget, same systems stack class

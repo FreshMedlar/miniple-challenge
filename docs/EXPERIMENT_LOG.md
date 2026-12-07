@@ -1416,3 +1416,34 @@ bins with predictions at shared positions identical to the 8k run
 16,384, so the long-range heads are still not saturated — flatness holds
 throughout their operating range. JSON mirrored locally and to the HF repo
 root (`length_extrapolation_16k.json`).
+
+**Collapse search for screening alone (same day, student request):**
+screening-only, fresh disjoint-window family (offset 1.1e9 of
+`stage1_l2.bin`, stride 65,536, 4 seqs) at lengths 2048/8192/16384/32768/
+65536 (`runs/length_extrapolation_screening_64k.json`, ~3 min GPU). At
+32,768 the context exceeds the widest learned window (19,313) for the
+first time — every head's receptive field is then fully bounded. Result:
+**no collapse at any length up to 65,536 = 32× the trained window.** Mean
+CE 2.862 / 2.945 / 2.936 / 2.957 / 2.892 (2048→65536; the band differs
+from the first family because these are different bytes — comparisons are
+within-family). The 64k bin profile wobbles with content difficulty
+(2.03–3.56) with **no position trend** (last bin 2.84, mid-band), and the
+32k/64k profiles agree at shared positions (e.g. 16,384: 3.171/3.173;
+24,576: 2.625/2.625) — predictions are stationary once windows saturate.
+The only ceiling encountered is the implementation's O(T²) boolean
+`local_mask` buffer (4.3 GB at 64k): `ScreeningAttention.forward` accepts
+but never reads `local_mask`, so a probe-only dummy buffer would lift it
+(not needed at these lengths).
+
+**On the learned windows exceeding the trained length (reading note):**
+`max_seq_len = 2048` is the training context length, the *initialization*
+of global heads' windows (`init_window = max_seq_len`), and the MiPE gate
+(`window_threshold`) — none of them caps the learned width. `log_window`
+is a free per-head scalar under SGD; within a 2048-token window the cosine
+window of a w > 2048 head never reaches zero, so "wide + flat + threshold-
+selective" is an ordinary global-head function that training can and did
+select (19/144 heads > 2048, max 19,313 in layer 14). The exact value
+beyond 2048 is only weakly identified by training (what is identified is
+the decay shape within 2048); the *function* at larger distances is
+nonetheless well-defined — window decays with distance, exactly zero at
+d = w — and the flat CE to 64k is its measured extrapolation behavior.
