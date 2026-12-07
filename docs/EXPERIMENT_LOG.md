@@ -1492,3 +1492,47 @@ verified originals) — were committed to the tracked directory
 they need from a plain `git clone`. Weights, console logs, the W&B
 transcript, and pilot records remain outside git by design (HF repo +
 gitignored `artifacts/`).
+
+**Upstream merge: prepared-3B download (2026-12-07, repo maintenance):** the
+instructor pushed one new commit to `upstream/main` (`99aa2da`, "Add verified
+three-part download for the prepared 3B corpus"; `9d61d15..99aa2da`, new tag
+`data-3b-v1`). Our `main` was 52 commits ahead on that same base, so the
+merge was tested first with `git merge-tree --write-tree`, reported no
+conflicts, and then merged as `586fe12`.
+
+- **Content added:** `scripts/download_data.py` (stdlib-only installer for the
+  seven prepared files: three release parts, USTAR extraction with traversal/
+  duplicate/symlink rejection, per-file SHA256 against the bundled
+  `baselines/3b/data_manifest.json`, disk-space and existing-data checks),
+  `tests/test_download_data.py` (15 offline fixtures), `data_distribution.json`,
+  `docs/DATA_ATTRIBUTION.md`, `docs/licenses/{Ultra-FineWeb-Apache-2.0,
+  Ultra-FineWeb-L3-redistribution-notice,nanochat-MIT}.txt`, updated
+  `source_manifest.json`, and prose updates to README/SETUP/DISTRIBUTION/
+  PROTOCOL/INSTRUCTOR/VERIFICATION (data now downloaded rather than always
+  reconstructed; `prepare_data.py` retained as the alternative).
+- **What changed in code:** nothing behavioural. The code diffs are
+  explanatory-comment removals in `model.py`, `train.py`, `prepare_data.py`,
+  `sampled_softmax.py`, `tokenizer_utils.py`. No loss, validation, tokenizer,
+  batching or checkpoint logic moved, and `baselines/` is untouched
+  (`git diff --stat 9d61d15 99aa2da -- baselines/` is empty), so the frozen
+  128×2048 protocol and the 3.0082439556717873 reference still stand
+  unchanged.
+- **Checked after merging (CPU only, no GPU, no network):**
+  `python3 scripts/check_starter.py` PASS (25 Python files, launcher and
+  guards); `python3 scripts/verify_artifacts.py --checkpoints none` PASS
+  (`baselines/validation/manifest.json`, 3 files); the 15 new downloader tests
+  PASS on the local pyenv Python 3.10.8 (they need no torch). The rest of the
+  suite still cannot run here (no torch/tokenizers locally — unchanged
+  pre-existing limitation), so the merged tree's training path is verified
+  only at the starter/compile level.
+- **Conflicts resolved by hand:** none required. Both AGENTS.md edits coexist
+  (our session-start STATUS/EXPERIMENT_LOG rule keeps its line; the new
+  downloader instructions land in "Files and implementations" and "Verify
+  before spending the budget"), and the new AGENTS.md text supersedes the old
+  "training data is not distributed" wording, which was true when this
+  session started but no longer is.
+- **Effect on our results:** none. The corpus in the recorded run was
+  reconstructed with `prepare_data.py` and verified against the same canonical
+  SHA256s the downloader checks, so the download route is an alternative
+  provenance for identical bytes. Not re-run, and not needed for the remaining
+  local coursework (`templates/result.json`, `REPORT.md`, demonstration).

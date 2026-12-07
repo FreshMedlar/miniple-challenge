@@ -1,6 +1,6 @@
 # STATUS — read this first
 
-Last updated: 2026-12-07, ~16:45 UTC — **the rental is fully harvested and
+Last updated: 2026-12-07, ~17:30 UTC — **the rental is fully harvested and
 verified; the student is destroying the instance.** Complete record: 3B
 screening run (final val CE 3.0180 vs baseline 3.0082, +0.0098 narrow loss),
 zero-shot benchmarks (arms statistically indistinguishable), and the
@@ -45,6 +45,16 @@ locally (see the pre-destroy verification in `docs/EXPERIMENT_LOG.md`,
   KV decode GPU-verified (screening 4.92 vs GQA 2.90 ms/token, diff 0.0),
   nano matched pair two seeds (GQA wins ~0.055 at 27×), cudagraphs refuted
   on GA102, eager screening fits only mb1, fused mb8 20,987 tok/s (3.5×).
+- Upstream `main` merged locally (`586fe12`, 2026-12-07): the instructor's
+  verified three-part prepared-3B corpus download (`scripts/download_data.py`,
+  release tag `data-3b-v1`, `data_distribution.json`,
+  `docs/DATA_ATTRIBUTION.md` + `docs/licenses/`, 15 offline downloader tests)
+  plus doc/comment-only edits. Clean merge, no conflicts. `baselines/` and the
+  frozen validation/tokenizer are untouched, no scoring file changed
+  behaviour, and all session work (including the `model.py`/`train.py`
+  changes) survived intact. Nothing to re-run: the recorded numbers do not
+  depend on how the corpus is obtained. `data/ultrafineweb_3b` stays absent
+  locally by choice (~12 GB); the corpus was only ever needed on the box.
 - Weights are gitignored, never push. `main` carries the complete session
   record; the box checkout is pulled level with it.
 
