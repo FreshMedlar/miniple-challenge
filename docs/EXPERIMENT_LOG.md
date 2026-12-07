@@ -1144,3 +1144,74 @@ optimum does not necessarily optimize the full budget).
 **Handoff:** `docs/HANDOFF_2026-12-06.md` carries the run position, the
 monitoring protocol, the resume command, and the standing instructions for
 whoever takes the session over.
+
+## 2026-12-07 — The 3B screening run completed: final val CE 3.0180 vs baseline 3.0082 (a narrow loss)
+
+`runs/screening_3b_lr9x` finished all **18,310 updates = 2,999,910,400 tokens**
+at **14:37 UTC Dec 7**, **21 h 3 min** after the 17:34:12 UTC Dec 6 launch, with
+no crash and no resume. All scheduled checkpoints wrote correctly
+(`init.pt`, `mix_start.pt`, `stage1_end.pt`, `final_l3_mix.pt`, `latest.pt`);
+milestones hit exactly on schedule (mix switch at step 9,155/1.50B; decay +
+full softmax from step 12,817/2.10B; the sampled-softmax pool grew
+10,240 → 14,336 at ~step 10,510, a scheduled change identical in both arms).
+Measured throughput: ~40.8k tok/s in the stable phase, easing to ~37.8k tok/s
+under the full softmax in decay; peak memory 22.72 GiB (22.80 GiB from decay
+on); grad norms 0.15–0.5 throughout — no instability at the 9× peak LR.
+
+**Result (the registered A-track comparison):**
+
+| | Final val CE @ 2,999,910,400 tokens |
+|---|---|
+| GQA transformer baseline (frozen reference) | **3.0082439556717873** |
+| Screening @ 9× LR (this run) | **3.0180228278040886** (ppl 20.45) |
+| Gap (screening − baseline) | **+0.0098** |
+
+**The screening arm loses narrowly.** Step-matched across all 74 common evals
+(same frozen 128×2048 protocol, byte-identical data, same steps):
+
+| Step | Tokens | Baseline | Screening @9× | Gap |
+|---|---|---|---|---|
+| 500 | 82M | 4.4070 | 5.2357 | +0.83 |
+| 2000 | 328M | 3.5943 | 3.6547 | +0.06 |
+| 5000 | 819M | 3.3608 | 3.3818 | +0.02 |
+| 11500 | 1884M | 3.1998 | 3.2013 | +0.0015 (min) |
+| 13000 | 2130M | 3.1612 | 3.1668 | +0.006 |
+| 15000 | 2458M | 3.1023 | 3.1204 | +0.018 |
+| 17000 | 2785M | 3.0382 | 3.0590 | +0.021 (decay peak) |
+| 18250 | 2993M | 3.0085 | 3.0192 | +0.011 |
+| 18310 | 3000M | 3.0082 | 3.0180 | **+0.0098** |
+
+Reading, honestly:
+
+- The WSD shape behaved as predicted early (9× peak LR costs +0.83 at 82M
+  tokens, converging to ~+0.006 mean through the mixed stable phase — at one
+  point step-matched parity, +0.0015 at 1.88B).
+- **The expected cooldown payoff did not materialize.** During decay the gap
+  *widened* to ~+0.02 (the baseline descended faster: −0.1529 vs −0.1176 CE
+  from step 13,000 to the end); only the final LR→0 stretch recovered about
+  half of it. The pilot-stream bracket (6.55M-token arms, optimum at 9×–12×)
+  did not optimize the full 3B budget — this bounds the probe methodology:
+  short-probe LR optima do not necessarily transfer, consistent with the
+  earlier 6600 XT drift and the nano-pair result (GQA ahead ~0.055 at 27×).
+- What this does **not** show: that the screening *architecture* is worse at
+  equal tokens. The arm tested is architecture + its probe-tuned schedule; a
+  full-budget LR sweep for screening was not affordable on one 3090. The
+  baseline ran at its canonical 1× LR (0.0006). A screening arm at a lower
+  peak LR remains an open, untested variant.
+- Disclosures unchanged: fused-core TF32 floor applies to every screening
+  number (P2/P3 gates bind like-for-like); single seed (1337); software
+  differences vs control revision `ab78ea3` as previously recorded.
+
+**W&B continuity:** the box's flaky egress (the same transient TLS resets seen
+all session) broke the W&B heartbeat mid-run; the dashboard marked the run
+"crashed" server-side while the local wandb-core service stayed alive and the
+transcript kept growing. At process exit the client synced the full transcript
+(5 files) to the same run, restoring the complete history; `metrics.jsonl`
+(local + harvested) remained the authoritative record throughout. The dark
+window is visible in the run as a gap in live-update timestamps, not as
+missing data.
+
+**Harvest:** `scripts/harvest_run.sh` pulled the full run directory to
+gitignored `artifacts/screening_3b_lr9x/` (weights included, ~6.4 GiB;
+`manifest.json` carries SHA256/bytes/mtime for every file; `_host/` records
+the GPU/driver/venv environment the numbers were produced in).
