@@ -83,6 +83,13 @@ env SCREENING_CORE_BACKEND=triton python -u train.py \
   `checkpoints/stage1_end.pt` (12,817), `checkpoints/mix_start.pt` (9,155),
   `metrics.jsonl` (authoritative event log), model-card README. Loading:
   `train.py --resume <file>` restores model/optimizer/loader/RNG state.
+- Benchmark command (final checkpoint, 2026-12-07, same 3090):
+  `SCREENING_CORE_BACKEND=triton .venv/bin/python scripts/evaluate.py
+  --checkpoint runs/screening_3b_lr9x/final_l3_mix.pt --data-dir
+  data/ultrafineweb_3b --out runs/screening_3b_lr9x/evaluation.json` (a
+  `--limit 8` smoke preceded it; the module-default `"torch"` reference
+  backend is ~60× slower at eval shapes and was aborted for the Triton core,
+  which computes the same function).
 
 ## Results
 
@@ -102,6 +109,33 @@ peaks at **+0.83** (82M tokens, the WSD cost of 9×), closes to **+0.02** by
 end as both LRs go to zero. Full table: `docs/EXPERIMENT_LOG.md` (2026-12-07);
 plot: `val_ce_vs_tokens.png` (artifact storage) with the target line and the
 1.50B mixture and 2.10B decay boundaries marked.
+
+### Zero-shot benchmarks (secondary axis)
+
+The supplied frozen harness (`scripts/evaluate.py`, zero-shot, full splits,
+batch 16, pinned dataset revisions; the same file that produced the
+baseline's `baselines/3b/evaluation.json`) run on the final checkpoint,
+scoring full-vocabulary log-likelihoods through the tied embedding —
+definitionally identical for both architectures. Screening evaluated through
+its fused Triton core (`SCREENING_CORE_BACKEND=triton`), the same numeric
+path its validation CE was produced through:
+
+| Task | acc (baseline → screening @9×) | acc_norm (baseline → screening @9×) |
+|---|---|---|
+| hellaswag | 0.29466 → 0.29695 | 0.32603 → 0.32384 |
+| piqa | 0.64853 → 0.64363 | 0.62840 → 0.63711 |
+| arc_easy | 0.54630 → 0.54419 | 0.47601 → 0.47769 |
+| arc_challenge | 0.21416 → 0.21587 | 0.26365 → 0.26621 |
+
+All eight deltas are within ±0.009 (≤ ~1 standard error; largest |z| ≈ 0.8,
+piqa acc_norm) with mixed signs: **statistically indistinguishable**. The
++0.0098 CE loss does not surface at this coarser downstream instrument —
+expected in this low-absolute-accuracy regime at 152M params / 3B tokens;
+the frozen next-token CE remains the sensitive comparison. Environment:
+torch/tokenizers/datasets/flash_attn versions identical to the baseline's
+recorded eval environment; disclosed deltas: lm_eval 0.4.13 (PyPI) vs the
+baseline's pinned 0.4.14.dev0 snapshot, numpy 2.2.6 vs 2.5.3.
+`truncated_requests: 0`; identical per-task sample counts.
 
 ## Why the candidate cost 2.0× the wall time (attribution analysis)
 
@@ -193,7 +227,9 @@ the architecture.
   `manifest` records; `final_l3_mix.pt`
   `44aa853d141a4aac7ac60dd9198a8af0781c833176fcc0d015c2fad505081277`).
 - Local small records: `artifacts/screening_3b_lr9x-small/` (authoritative
-  `metrics.jsonl`, `_host/environment.txt`); session console-log mirror:
+  `metrics.jsonl`, `_host/environment.txt`, `evaluation/` with
+  `evaluation.json`, `benchmarks.log`, the reference-backend console log and
+  the limit-8 smoke); session console-log mirror:
   `artifacts/box-logs-2026-12-06/` (gitignored by design).
 - Experiment ledger: `docs/EXPERIMENT_LOG.md` entries 2026-12-06 (1)–(5) and
   2026-12-07; status: `STATUS.md`; handoff/monitoring record:

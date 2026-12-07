@@ -1247,3 +1247,62 @@ full cost attribution: the 2.0× wall time decomposes into ~1.7× algorithmic
 cost (per-head FP32 screens; 5.0× KV bytes = 2.5× per-head elements × 2×
 FP32 forced by threshold exactness) plus ~10–15% kernel headroom on GA102.
 The box is clear to stop once the student chooses to.
+
+**Zero-shot benchmark evaluation of the final checkpoint (2026-12-07,
+evening):** the deliverables ask for full benchmark outputs alongside the CE,
+so the supplied frozen harness `scripts/evaluate.py` (untouched since
+`1320da7`; the same file that produced `baselines/3b/evaluation.json`) was run
+on `final_l3_mix.pt` (step 18,310), zero-shot, no limit, batch 16, on the
+rental 3090. The screening checkpoint loads through the harness unchanged
+(`MiniPLEConfig.from_checkpoint` restores `screening_enabled`), and the
+scoring path (full-vocabulary log-likelihood via the tied embedding) is
+definitionally identical for both architectures. Command:
+
+```bash
+SCREENING_CORE_BACKEND=triton .venv/bin/python scripts/evaluate.py \
+  --checkpoint runs/screening_3b_lr9x/final_l3_mix.pt \
+  --data-dir data/ultrafineweb_3b \
+  --out runs/screening_3b_lr9x/evaluation.json
+```
+
+The env var matters: `screening_fused.py` defaults to the `"torch"` tile
+reference ("correct everywhere, not fast"), and a first attempt without it
+ran at ~0.28 it/s (~60× slower) before being stopped and relaunched with the
+Triton backend — the same numeric path the run's own validation used (the
+two backends compute the same function; P2/P3 equivalence gates). A
+`--limit 8` smoke verified checkpoint loading and scoring before the full
+run. Environment: torch 2.8.0+cu128, tokenizers 0.23.2, datasets 5.0.1,
+flash_attn 2.8.3.post1 — all identical to the baseline's recorded eval
+environment (`baselines/3b/evaluation_packages.json`); disclosed deltas:
+lm_eval 0.4.13 (PyPI) vs the baseline's pinned 0.4.14.dev0 snapshot (not
+distributable), numpy 2.2.6 vs 2.5.3. Dataset revisions pinned identically
+by the harness; `truncated_requests: 0`; identical `sample_len` per task
+(10,042 / 1,838 / 2,376 / 1,172).
+
+| Task | Metric (correct name) | Baseline | Screening @9× (this run) | Δ |
+|---|---|---|---|---|
+| hellaswag | acc | 0.29466 | 0.29695 | +0.0023 |
+| hellaswag | acc_norm | 0.32603 | 0.32384 | −0.0022 |
+| piqa | acc | 0.64853 | 0.64363 | −0.0049 |
+| piqa | acc_norm | 0.62840 | 0.63711 | +0.0087 |
+| arc_easy | acc | 0.54630 | 0.54419 | −0.0021 |
+| arc_easy | acc_norm | 0.47601 | 0.47769 | +0.0017 |
+| arc_challenge | acc | 0.21416 | 0.21587 | +0.0017 |
+| arc_challenge | acc_norm | 0.26365 | 0.26621 | +0.0026 |
+
+Reading: every Δ is within ~1 standard error (largest |z| ≈ 0.8, piqa
+acc_norm), with mixed signs across the eight comparisons — the two arms are
+statistically indistinguishable on downstream zero-shot multiple choice at
+this scale. The +0.0098 CE gap does not surface at this coarser instrument
+(expected: both arms sit in the low-absolute-accuracy regime at 152M params /
+3B tokens). Scoring throughput: ≈17 batches/s through the fused core vs the
+baseline's ≈50 it/s on its eval GPU — same direction as the 1.7× decode
+probe, not a new measurement class. Full-precision numbers in
+`evaluation.json`; wall time ≈4 min of scoring after cached dataset setup.
+
+Decision: recorded as the secondary evidence axis; no further benchmark runs.
+Mirrors: `artifacts/screening_3b_lr9x-small/evaluation/` (`evaluation.json`
+SHA256 `d78ef2ca24f44841bdc4811331707d0636d13ac122723e4880ca31a05b1c7974`,
+`benchmarks.log`, the aborted reference-backend console log, the limit-8
+smoke) and the HF repo root (`evaluation.json`, `benchmarks.log` — same
+filenames the baseline ships in `baselines/3b/`).
