@@ -1148,8 +1148,9 @@ whoever takes the session over.
 ## 2026-12-07 — The 3B screening run completed: final val CE 3.0180 vs baseline 3.0082 (a narrow loss)
 
 `runs/screening_3b_lr9x` finished all **18,310 updates = 2,999,910,400 tokens**
-at **14:37 UTC Dec 7**, **21 h 3 min** after the 17:34:12 UTC Dec 6 launch, with
-no crash and no resume. All scheduled checkpoints wrote correctly
+at **14:37:17 UTC Dec 7** (15:37:17 CET), **21 h 2 min 53 s** after the
+17:34:24 UTC Dec 6 launch (18:34:24 CET) — **21.05 GPU-hours** for the main
+run, with no crash and no resume. All scheduled checkpoints wrote correctly
 (`init.pt`, `mix_start.pt`, `stage1_end.pt`, `final_l3_mix.pt`, `latest.pt`);
 milestones hit exactly on schedule (mix switch at step 9,155/1.50B; decay +
 full softmax from step 12,817/2.10B; the sampled-softmax pool grew
