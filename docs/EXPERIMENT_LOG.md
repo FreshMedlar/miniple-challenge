@@ -1306,3 +1306,16 @@ SHA256 `d78ef2ca24f44841bdc4811331707d0636d13ac122723e4880ca31a05b1c7974`,
 `benchmarks.log`, the aborted reference-backend console log, the limit-8
 smoke) and the HF repo root (`evaluation.json`, `benchmarks.log` — same
 filenames the baseline ships in `baselines/3b/`).
+
+**Process-record completion (2026-12-07, before the stop/destroy decision):**
+the last two artifacts that existed only on the box were mirrored locally so
+that destroying the instance loses nothing: the raw W&B transcript
+(`runs/screening_3b_lr9x/wandb/run-20261206_173422-screening_3b_lr9x/`,
+10 files incl. the `.wandb` file with its `.synced` marker — the dashboard
+already carries the full synced history) →
+`artifacts/screening_3b_lr9x-small/wandb/` with `wandb_sha256.txt`, and the
+HF upload console log (`/workspace/hf_upload.log`) →
+`artifacts/box-logs-2026-12-06/hf_upload.log` (SHA256 appended to that
+directory's `manifest.txt`). Everything else — checkpoints (HF repo),
+metrics, evaluation outputs, all pilot/sweep logs, chain scripts, provision
+and data-prep logs — was already mirrored and hash-manifested locally.
