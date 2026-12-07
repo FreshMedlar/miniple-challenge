@@ -107,7 +107,7 @@ peaks at **+0.83** (82M tokens, the WSD cost of 9×), closes to **+0.02** by
 **widens to ~+0.02 through decay** (the baseline descends faster: −0.1529 vs
 −0.1176 CE from step 13,000), then recovers partially to **+0.0098** at the
 end as both LRs go to zero. Full table: `docs/EXPERIMENT_LOG.md` (2026-12-07);
-plot: `val_ce_vs_tokens.png` (artifact storage) with the target line and the
+plot: `results/screening_3b_lr9x/val_ce_vs_tokens.png` with the target line and the
 1.50B mixture and 2.10B decay boundaries marked.
 
 ### Zero-shot benchmarks (secondary axis)
@@ -173,7 +173,7 @@ screeners whose norm-capped aggregate stays stable over any key count.
 Within the trained window the baseline still wins; past it, screening is
 length-robust and the baseline is not. Single seed, training-stream bytes,
 packed windows crossing document boundaries; full profile and mechanism
-table in `length_extrapolation_16k.json` (HF repo root + local artifacts).
+table in `results/screening_3b_lr9x/length_extrapolation_16k.json`.
 
 **Collapse search (screening only):** on a fresh disjoint-window family
 (offset 1.1e9, stride 65,536), screening stays flat through 65,536 = 32×
@@ -278,6 +278,10 @@ the architecture.
   `FreshMedlar/miniple-screening-3b` (SHA256s in the repo files and
   `manifest` records; `final_l3_mix.pt`
   `44aa853d141a4aac7ac60dd9198a8af0781c833176fcc0d015c2fad505081277`).
+- Tracked evidence bundle (committed for reviewers and collaborators):
+  `results/screening_3b_lr9x/` — `metrics.jsonl`, `val_ce_vs_tokens.png`,
+  `evaluation.json`, `benchmarks.log`, the three length-extrapolation
+  JSONs, with a README describing each file and the SHA256 provenance.
 - Local small records: `artifacts/screening_3b_lr9x-small/` (authoritative
   `metrics.jsonl`, `_host/environment.txt`, `evaluation/` with
   `evaluation.json`, `benchmarks.log`, the reference-backend console log,

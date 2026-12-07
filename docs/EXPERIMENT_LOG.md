@@ -1482,3 +1482,13 @@ pulled:
   (`prepare_data.py`, hash-checked). Nothing irreplaceable remains on the
   box; the student destroys the instance in their vast.ai panel after this
   verification.
+
+**Tracked evidence bundle for report collaborators (2026-12-07, student
+decision):** the small raw records — `metrics.jsonl`,
+`val_ce_vs_tokens.png`, `evaluation.json`, `benchmarks.log`, and the three
+length-extrapolation JSONs (~1.2 MB total, SHA256s identical to the
+verified originals) — were committed to the tracked directory
+`results/screening_3b_lr9x/` (with a README) so co-authors get everything
+they need from a plain `git clone`. Weights, console logs, the W&B
+transcript, and pilot records remain outside git by design (HF repo +
+gitignored `artifacts/`).
