@@ -1,11 +1,14 @@
 # STATUS — read this first
 
-Last updated: 2026-12-07, ~16:50 UTC — the 3B screening run is **complete** and
-the final checkpoint has been **benchmarked** (zero-shot harness, all four
-tasks; arms statistically indistinguishable — see key numbers). Result
-recorded in `docs/EXPERIMENT_LOG.md` (2026-12-07 entry); full run harvested to
-gitignored `artifacts/screening_3b_lr9x/` with a SHA256 manifest. The rental
-wrap-up now waits only on the student's stop-vs-destroy decision.
+Last updated: 2026-12-07, ~16:25 UTC — the 3B screening run is **complete**,
+the final checkpoint has been **benchmarked** (zero-shot, all four tasks;
+arms statistically indistinguishable), and a **length-extrapolation probe**
+confirmed the student's hypothesis: past the trained 2048 window screening
+stays flat while the baseline's NoPE globals collapse (mean CE at 8192:
+3.0202 vs 3.3390). Result recorded in `docs/EXPERIMENT_LOG.md` (2026-12-07
+entries); full run harvested to gitignored `artifacts/screening_3b_lr9x/`
+with a SHA256 manifest. The rental wrap-up now waits only on the student's
+stop-vs-destroy decision.
 
 ## Situation
 
@@ -58,21 +61,23 @@ wrap-up now waits only on the student's stop-vs-destroy decision.
 | Nano matched pair @27× (seeds 1337/1338) | GQA 5.8829/5.8784 vs screening 5.9358/5.9377 (GQA +0.055) |
 | KV decode (b=2, 512 prompt, eager+graph) | GQA 2.90 ms/tok; screening 4.92; cached-vs-fresh diff 0.0; caches 37.7/188.7 MB |
 | **Zero-shot benchmarks (final ckpt, frozen harness)** | **All 8 acc/acc_norm deltas within ±0.009 (≤ ~1 stderr, mixed signs): statistically indistinguishable from baseline.** e.g. hellaswag acc 0.29695 vs 0.29466; piqa acc 0.64363 vs 0.64853. lm_eval 0.4.13 vs baseline's pinned 0.4.14.dev0 (disclosed); torch/tokenizers/datasets/flash_attn identical. |
+| **Length extrapolation (training-stream diagnostic, bins of 512)** | Mean CE at 8192: **screening 3.0202 (flat, no position trend) vs baseline 3.3390 (bins at 4–7.7k positions rise 3.15→4.14)**. Crossover right past the trained window; baseline wins ≤2048 (+0.0143 on these bytes). Mechanism: 19/144 heads learned windows >2048 (max 19,313) with r up to 11.3 — selective long-range screeners; no softmax dilution. |
 | Fused P2/P3 (3090, FP32 like-for-like) | forward 1.55e-7 / backward 5.43e-7; TF32 floor ~5e-3 |
 
 ## Next steps (in order)
 
 1. **Rental wrap-up:** all artifacts are mirrored to the student's private HF
    repo `FreshMedlar/miniple-screening-3b` (final/stage1_end/mix_start
-   checkpoints with verified SHA256s, metrics.jsonl, plot, model card, and
-   now `evaluation.json` + `benchmarks.log` from the 2026-12-07 zero-shot
-   benchmark) — the box holds nothing irreplaceable and is **clear to stop**;
-   the student decides stop vs destroy in their vast.ai panel (recommend
+   checkpoints with verified SHA256s, metrics.jsonl, plot, model card,
+   `evaluation.json` + `benchmarks.log`, and the length-extrapolation JSON)
+   — the box holds nothing irreplaceable and is **clear to stop**; the
+   student decides stop vs destroy in their vast.ai panel (recommend
    **stop**).
 2. Remaining coursework (all local, no GPU needed): fill
    `templates/result.json` from the recorded numbers (CE + the new
-   `benchmark_outputs`), review/submit `REPORT.md` (benchmarks section
-   added), and the brief demonstration.
+   `benchmark_outputs`; optionally the length-probe diagnostic), review/
+   submit `REPORT.md` (benchmarks + length-extrapolation sections added),
+   and the brief demonstration.
 3. Optional follow-up if the student wants it: matched decay continuations
    from the harvested `stage1_end.pt` at lower LRs to isolate the
    schedule confound — a proposal, not a started experiment.

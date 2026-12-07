@@ -1319,3 +1319,86 @@ HF upload console log (`/workspace/hf_upload.log`) →
 directory's `manifest.txt`). Everything else — checkpoints (HF repo),
 metrics, evaluation outputs, all pilot/sweep logs, chain scripts, provision
 and data-prep logs — was already mirrored and hash-manifested locally.
+
+## 2026-12-07 — Context-length extrapolation probe: screening is length-robust; the baseline's NoPE globals collapse past ~4k positions
+
+**Student-proposed hypothesis:** screening attention should hold up better
+on contexts longer than the trained 2048-token window. The mechanism
+supports the hypothesis: screening aggregates through learned per-head
+distance windows that reach exactly zero out-of-window and a norm-capped,
+unnormalized (no softmax) aggregate, so adding keys cannot dilute attention;
+the baseline's global layers are NoPE *full softmax* with learned zero-value
+sinks, so beyond the trained key counts their attention mass spreads over
+keys they never trained on. Local layers cannot rescue the baseline: RoPE
+with a 256 sliding window only ever sees trained offsets.
+
+**Probe** (`scripts/length_extrapolation_probe.py`, new, commit `334f654` +
+two launch fixes `7ee9275`/`9dc0d92`): per-position full-vocabulary CE on
+identical packed-stream windows at lengths 1024/2048/4096/8192, 4 windows
+per length (same starts across lengths), bins of 512 positions, bf16
+autocast, CE scored exactly like the frozen harness. Both arms built with
+probe-sized buffers; screening's `window_threshold` restored to the trained
+2048 (the probe's larger max_seq_len would otherwise switch MiPE on); the
+baseline gets only a RoPE-cache extension (inert at positions ≤ its trained
+window — locals never exceed their sliding window, globals are NoPE).
+Baseline weights: the assignment's verified release checkpoint
+(`scripts/download_checkpoints.py --checkpoint 3b`, SHA256-checked, 1.4 GB,
+~1 min). Command on the box (3090, ~40 s of GPU):
+
+```bash
+SCREENING_CORE_BACKEND=triton .venv/bin/python scripts/length_extrapolation_probe.py \
+  --arms both --out runs/length_extrapolation.json
+```
+
+**Mean CE per length** (training-stream bytes at offset 1e9 of
+`stage1_l2.bin` — seen in training; diagnostic, NOT the frozen protocol;
+absolute values not comparable to the val-CE score):
+
+| Length | Screening @9× | Baseline GQA | Δ |
+|---|---|---|---|
+| 1024 | 3.0650 | 3.0500 | +0.0150 |
+| 2048 (trained) | 2.9766 | 2.9623 | +0.0143 |
+| 4096 | 3.0279 | 3.0298 | −0.0019 |
+| 8192 | **3.0202** | **3.3390** | **−0.3188** |
+
+**Per-position profile (bins of 512, averaged over 4 windows):** screening's
+bins beyond the trained window wobble with content difficulty but show **no
+position trend** (2.78–3.19 across all positions; its predictions at
+positions 0–4095 are identical whether the window is 4096 or 8192 — pure
+causality). The baseline is indistinguishable from screening up to ~4k
+positions, then **accelerates monotonically**: bins at positions
+4096/5120/6144/7168 average 3.15/3.40/3.50/**4.14** vs screening's
+3.03/3.18/2.84/2.97. The mean-CE gap at 8192 is driven entirely by
+positions > 4096 — the NoPE softmax globals diluting over untrained key
+counts.
+
+**Learned mechanism readout from the checkpoint** (144 heads): most heads
+stayed local — local-layer windows median 33 tokens (min 4, max 4538);
+global-layer windows median 833 (min 75, max **19,313**). **19 of 144 heads
+(13%) learned windows > 2048**, concentrated in the late global layers
+(median window per layer: L10 1628, L14 3258, L18 2230; layers 3–9 mostly
+15–46). Global-layer acceptance thresholds reach r = 11.3 — those wide-
+window heads keep only keys with cosine similarity > ~0.91, i.e. they are
+selective long-range screeners, and the norm-capped aggregate keeps them
+stable no matter how many keys are in window. This is the arch's dilution
+immunity in one line: **non-matching keys are exactly zeroed by the
+threshold, not softly downweighted by a softmax over every key.**
+
+**Causality/consistency checks:** first-bin CE across lengths matches to
+0.0001 (baseline; RoPE extension inert) and 0.004 (screening; fused-core
+reduction order varies with total length — the known TF32-floor family,
+disclosed). 4 windows/length → tail-bin content wobble ±0.2 per bin is
+content difficulty, not position trend (screening's own flat profile
+calibrates the wobble).
+
+**Decision:** the hypothesis is supported and recorded as a secondary
+finding: within the trained window the baseline still wins (+0.014 on these
+bytes, consistent with the +0.0098 val-CE gap), but past the trained window
+screening degrades ~nothing while the baseline collapses at far positions.
+This does not change the Track-A verdict (equal-token quality at the frozen
+2048 protocol); it is a separate, architecture-level property. Full JSON:
+`artifacts/screening_3b_lr9x-small/evaluation/length_extrapolation.json`
+(mirrored to the HF repo root); console log: `length_probe.log` alongside.
+Caveats: single seed; training-distribution bytes; packed windows cross
+document boundaries; the 8192 length is 4× the trained window, not "long
+context" in the modern-LLM sense.

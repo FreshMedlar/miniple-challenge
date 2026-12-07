@@ -137,6 +137,39 @@ recorded eval environment; disclosed deltas: lm_eval 0.4.13 (PyPI) vs the
 baseline's pinned 0.4.14.dev0 snapshot, numpy 2.2.6 vs 2.5.3.
 `truncated_requests: 0`; identical per-task sample counts.
 
+### Length extrapolation beyond the trained window (secondary axis)
+
+A student-proposed diagnostic (`scripts/length_extrapolation_probe.py`):
+per-position full-vocab CE on identical packed-stream windows at lengths
+1024–8192 (4 windows each, bins of 512 positions), crossing the trained
+2048-token window. Training-distribution bytes, so absolute CE is not
+comparable to the frozen score; the measurement is the relative profile.
+Mechanism: screening aggregates through learned per-head distance windows
+that reach exactly zero out-of-window plus a norm-capped, unnormalized
+aggregate — adding keys cannot dilute it; the baseline's global layers are
+NoPE full softmax, so past trained key counts their attention spreads over
+keys they never saw.
+
+| Context length | Screening @9× | Baseline GQA | Δ |
+|---:|---:|---:|---:|
+| 2048 (trained) | 2.9766 | 2.9623 | +0.0143 |
+| 4096 | 3.0279 | 3.0298 | −0.0019 |
+| 8192 | **3.0202** | **3.3390** | **−0.3188** |
+
+Screening's per-position profile beyond the trained window shows **no
+position trend** (identical predictions at positions ≤4095 whether the
+window is 4096 or 8192); the baseline accelerates monotonically past ~4k
+positions (bin means 3.15 → 3.40 → 3.50 → 4.14 at positions 4096–7680).
+The learned-window readout from the checkpoint explains it: most heads
+stayed local (medians 15–46 tokens), but 19/144 heads — concentrated in the
+late global layers — learned windows up to 19,313 tokens with acceptance
+thresholds r up to 11.3 (only keys with cosine similarity > ~0.91 pass):
+selective long-range screeners whose norm-capped aggregate stays stable
+over any key count. Within the trained window the baseline still wins; past
+it, screening is length-robust and the baseline is not. Single seed,
+training-stream bytes, packed windows crossing document boundaries;
+full profile and mechanism table in `length_extrapolation.json`.
+
 ## Why the candidate cost 2.0× the wall time (attribution analysis)
 
 Same GPU (RTX 3090), same token budget, same systems stack class
@@ -228,8 +261,9 @@ the architecture.
   `44aa853d141a4aac7ac60dd9198a8af0781c833176fcc0d015c2fad505081277`).
 - Local small records: `artifacts/screening_3b_lr9x-small/` (authoritative
   `metrics.jsonl`, `_host/environment.txt`, `evaluation/` with
-  `evaluation.json`, `benchmarks.log`, the reference-backend console log and
-  the limit-8 smoke); session console-log mirror:
+  `evaluation.json`, `benchmarks.log`, the reference-backend console log,
+  the limit-8 smoke, and the length-extrapolation probe JSON + console
+  log); session console-log mirror:
   `artifacts/box-logs-2026-12-06/` (gitignored by design).
 - Experiment ledger: `docs/EXPERIMENT_LOG.md` entries 2026-12-06 (1)–(5) and
   2026-12-07; status: `STATUS.md`; handoff/monitoring record:
