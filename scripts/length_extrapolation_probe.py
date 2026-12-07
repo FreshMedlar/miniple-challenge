@@ -110,7 +110,12 @@ def screening_mechanism(model) -> list[dict]:
 
 
 def position_ce(model, tokens, chunk: int, device):
-    """Per-position full-vocab CE of one packed window (targets shifted by 1)."""
+    """Per-position full-vocab CE of one packed window (targets shifted by 1).
+
+    Whole scoring path inside one inference_mode + autocast block, mirroring
+    scripts/evaluate.py: F.linear against the tied embedding with grad
+    tracking off, logits upcast to FP32 before the CE.
+    """
     import torch
     import torch.nn.functional as F
 
@@ -119,13 +124,15 @@ def position_ce(model, tokens, chunk: int, device):
     with torch.inference_mode(), torch.autocast(device.type, dtype=torch.bfloat16,
                                                 enabled=device.type == "cuda"):
         hidden = model._decoder(inputs)[0]
-    ce = torch.empty(hidden.size(0), dtype=torch.float32, device=device)
-    for start in range(0, hidden.size(0), chunk):
-        rows = hidden[start:start + chunk]
-        logits = F.linear(rows, model.token_embedding.weight).float()
-        ce[start:start + rows.size(0)] = F.cross_entropy(
-            logits, targets[start:start + rows.size(0)], reduction="none")
-    return ce.cpu().numpy()
+        ces = []
+        for start in range(0, hidden.size(0), chunk):
+            rows = hidden[start:start + chunk]
+            logits = F.linear(rows, model.token_embedding.weight).float()
+            ces.append(F.cross_entropy(logits, targets[start:start + rows.size(0)],
+                                       reduction="none"))
+        # clone() exits inference-tensor land so numpy access is legal outside.
+        ce = torch.cat(ces).cpu().clone()
+    return ce.numpy()
 
 
 def main() -> None:
