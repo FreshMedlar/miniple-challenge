@@ -1447,3 +1447,38 @@ beyond 2048 is only weakly identified by training (what is identified is
 the decay shape within 2048); the *function* at larger distances is
 nonetheless well-defined — window decays with distance, exactly zero at
 d = w — and the flat CE to 64k is its measured extrapolation behavior.
+
+**Pre-destroy verification and final harvest (2026-12-07, ~16:40 UTC):**
+before the student destroys the rental, every preserved artifact was
+re-verified against the box originals and the last box-only records
+pulled:
+
+- **HF repo (`FreshMedlar/miniple-screening-3b`) vs box, file by file:**
+  `checkpoints/final_l3_mix.pt`
+  `44aa853d141a4aac7ac60dd9198a8af0781c833176fcc0d015c2fad505081277` ✓,
+  `checkpoints/stage1_end.pt`
+  `0be74116775a98f3faca5af7feb994a6d940c66f532deddc5d920a38614d53df` ✓,
+  `checkpoints/mix_start.pt`
+  `99ea35c6984f2ac3ac1e11fddc9b7661561d576b91485fd1b5b0950cbd2e49b5` ✓
+  (LFS sha256 and sizes identical); `metrics.jsonl` box sha256
+  `0d40d1ee…` = the local authoritative copy ✓ (HF copy size-identical,
+  non-LFS); `evaluation.json` `d78ef2ca…` box = local ✓ (HF
+  size-identical); `val_ce_vs_tokens.png` `e56afaf0…` ✓ (LFS);
+  `benchmarks.log` local `8d493e00…`, HF size-identical ✓; the three
+  length-extrapolation JSONs (`d0627ed1…`, `f5b66bbf…`, `61a7d184…`
+  locally, HF size-identical) ✓; model-card README ✓.
+- **Box checkout's uncommitted nano-pair state:** `scaling/runs/` pulled to
+  `artifacts/box-scaling-runs-final/` (260 files, 3.0 MB, `*.pt` excluded —
+  the nano/timing checkpoints are reproducible run outputs and were never
+  preservation objects). The four nano-pair `metrics.jsonl` are
+  byte-identical to the `artifacts/pilot-records/` copies already held
+  locally; the four `summary.json` (~2.5 KB each) were new and are now
+  preserved. Console logs `download_3b.log` and the failed-launch
+  `length_probe_screening.log` added to `artifacts/box-logs-2026-12-06/`
+  (manifest updated).
+- **Re-obtainable by design (not mirrored):** the baseline checkpoint
+  (`scripts/download_checkpoints.py --checkpoint 3b`, ~1 min,
+  SHA256-verified against the bundled manifest) and the prepared corpus
+  (`prepare_data.py`, hash-checked). Nothing irreplaceable remains on the
+  box; the student destroys the instance in their vast.ai panel after this
+  verification.

@@ -1,14 +1,13 @@
 # STATUS — read this first
 
-Last updated: 2026-12-07, ~16:25 UTC — the 3B screening run is **complete**,
-the final checkpoint has been **benchmarked** (zero-shot, all four tasks;
-arms statistically indistinguishable), and a **length-extrapolation probe**
-confirmed the student's hypothesis: past the trained 2048 window screening
-stays flat while the baseline's NoPE globals collapse (mean CE at 8192:
-3.0202 vs 3.3390). Result recorded in `docs/EXPERIMENT_LOG.md` (2026-12-07
-entries); full run harvested to gitignored `artifacts/screening_3b_lr9x/`
-with a SHA256 manifest. The rental wrap-up now waits only on the student's
-stop-vs-destroy decision.
+Last updated: 2026-12-07, ~16:45 UTC — **the rental is fully harvested and
+verified; the student is destroying the instance.** Complete record: 3B
+screening run (final val CE 3.0180 vs baseline 3.0082, +0.0098 narrow loss),
+zero-shot benchmarks (arms statistically indistinguishable), and the
+length-extrapolation probes (screening flat to 65,536 = 32× the trained
+window; baseline collapses past ~4k). All artifacts verified on HF +
+locally (see the pre-destroy verification in `docs/EXPERIMENT_LOG.md`,
+2026-12-07); nothing irreplaceable was on the box.
 
 ## Situation
 
@@ -66,21 +65,17 @@ stop-vs-destroy decision.
 
 ## Next steps (in order)
 
-1. **Rental wrap-up:** all artifacts are mirrored to the student's private HF
-   repo `FreshMedlar/miniple-screening-3b` (final/stage1_end/mix_start
-   checkpoints with verified SHA256s, metrics.jsonl, plot, model card,
-   `evaluation.json` + `benchmarks.log`, and the length-extrapolation JSON)
-   — the box holds nothing irreplaceable and is **clear to stop**; the
-   student decides stop vs destroy in their vast.ai panel (recommend
-   **stop**).
+1. **Rental closed:** the instance is destroyed by the student in their
+   vast.ai panel after the pre-destroy verification (all artifacts on HF +
+   locally; `docs/EXPERIMENT_LOG.md` 2026-12-07 records the file-by-file
+   hash check).
 2. Remaining coursework (all local, no GPU needed): fill
-   `templates/result.json` from the recorded numbers (CE + the new
-   `benchmark_outputs`; optionally the length-probe diagnostic), review/
-   submit `REPORT.md` (benchmarks + length-extrapolation sections added),
-   and the brief demonstration.
-3. Optional follow-up if the student wants it: matched decay continuations
-   from the harvested `stage1_end.pt` at lower LRs to isolate the
-   schedule confound — a proposal, not a started experiment.
+   `templates/result.json` from the recorded numbers (CE +
+   `benchmark_outputs`; optionally the length-probe diagnostics),
+   review/submit `REPORT.md`, and the brief demonstration.
+3. Optional future follow-up (would need a new rental): matched decay
+   continuations from the harvested `stage1_end.pt` at lower LRs to
+   isolate the schedule confound — a proposal, not a started experiment.
 
 ## Open caveats
 
