@@ -1215,3 +1215,16 @@ missing data.
 gitignored `artifacts/screening_3b_lr9x/` (weights included, ~6.4 GiB;
 `manifest.json` carries SHA256/bytes/mtime for every file; `_host/` records
 the GPU/driver/venv environment the numbers were produced in).
+
+**Provenance note (checkpoint disposition, student's instruction):** after
+recording how to reproduce it, `init.pt` was deleted from the box run dir.
+`init.pt` is the step −1 start state (initial weights + optimizer + loader
+positions + RNG states, standard checkpoint payload): `train.py` reseeds
+`random`/`numpy`/`torch`/`torch.cuda` from `--seed 1337` before model
+creation and writes an equivalent `init.pt` on every fresh launch of the
+same command, so it carries no information a rerun cannot regenerate (its
+existence is separately evidenced by the run log line and the
+`init_checkpoint` metrics event). `latest.pt` (the step-18,000 rolling
+checkpoint) was deleted as superseded by `final_l3_mix.pt` (step 18,310,
+post-final-validation). The three checkpoints kept and harvested:
+`final_l3_mix.pt`, `stage1_end.pt`, `mix_start.pt`.
