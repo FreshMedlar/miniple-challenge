@@ -155,20 +155,25 @@ keys they never saw.
 | 2048 (trained) | 2.9766 | 2.9623 | +0.0143 |
 | 4096 | 3.0279 | 3.0298 | −0.0019 |
 | 8192 | **3.0202** | **3.3390** | **−0.3188** |
+| 16384 | **3.0299** | **4.4891** | **−1.4592** |
 
 Screening's per-position profile beyond the trained window shows **no
-position trend** (identical predictions at positions ≤4095 whether the
-window is 4096 or 8192); the baseline accelerates monotonically past ~4k
-positions (bin means 3.15 → 3.40 → 3.50 → 4.14 at positions 4096–7680).
-The learned-window readout from the checkpoint explains it: most heads
-stayed local (medians 15–46 tokens), but 19/144 heads — concentrated in the
-late global layers — learned windows up to 19,313 tokens with acceptance
-thresholds r up to 11.3 (only keys with cosine similarity > ~0.91 pass):
-selective long-range screeners whose norm-capped aggregate stays stable
-over any key count. Within the trained window the baseline still wins; past
-it, screening is length-robust and the baseline is not. Single seed,
-training-stream bytes, packed windows crossing document boundaries;
-full profile and mechanism table in `length_extrapolation.json`.
+position trend** (identical predictions at positions ≤8191 whether the
+window is 8192 or 16384; bins wobble only with content difficulty,
+2.84–3.19); the baseline is indistinguishable from screening up to ~4k
+positions, then **climbs monotonically without bound**: bin means 3.15 →
+3.50 → 4.97 → 5.37 → 5.73 → 6.04 → 6.24 at positions 4k–15.9k — the NoPE
+softmax globals diluting over untrained key counts. The learned-window
+readout from the checkpoint explains it: most heads stayed local (medians
+15–46 tokens), but 19/144 heads — concentrated in the late global layers —
+learned windows up to 19,313 tokens (wider than even the 16k probe, so the
+long-range heads are never saturated) with acceptance thresholds r up to
+11.3 (only keys with cosine similarity > ~0.91 pass): selective long-range
+screeners whose norm-capped aggregate stays stable over any key count.
+Within the trained window the baseline still wins; past it, screening is
+length-robust and the baseline is not. Single seed, training-stream bytes,
+packed windows crossing document boundaries; full profile and mechanism
+table in `length_extrapolation_16k.json` (HF repo root + local artifacts).
 
 ## Why the candidate cost 2.0× the wall time (attribution analysis)
 

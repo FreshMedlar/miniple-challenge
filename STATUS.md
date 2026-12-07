@@ -61,7 +61,7 @@ stop-vs-destroy decision.
 | Nano matched pair @27× (seeds 1337/1338) | GQA 5.8829/5.8784 vs screening 5.9358/5.9377 (GQA +0.055) |
 | KV decode (b=2, 512 prompt, eager+graph) | GQA 2.90 ms/tok; screening 4.92; cached-vs-fresh diff 0.0; caches 37.7/188.7 MB |
 | **Zero-shot benchmarks (final ckpt, frozen harness)** | **All 8 acc/acc_norm deltas within ±0.009 (≤ ~1 stderr, mixed signs): statistically indistinguishable from baseline.** e.g. hellaswag acc 0.29695 vs 0.29466; piqa acc 0.64363 vs 0.64853. lm_eval 0.4.13 vs baseline's pinned 0.4.14.dev0 (disclosed); torch/tokenizers/datasets/flash_attn identical. |
-| **Length extrapolation (training-stream diagnostic, bins of 512)** | Mean CE at 8192: **screening 3.0202 (flat, no position trend) vs baseline 3.3390 (bins at 4–7.7k positions rise 3.15→4.14)**. Crossover right past the trained window; baseline wins ≤2048 (+0.0143 on these bytes). Mechanism: 19/144 heads learned windows >2048 (max 19,313) with r up to 11.3 — selective long-range screeners; no softmax dilution. |
+| **Length extrapolation (training-stream diagnostic, bins of 512)** | Mean CE: at 8192 **screening 3.0202 flat vs baseline 3.3390**; at 16384 **screening 3.0299 (bins 2.84–3.19, no position trend) vs baseline 4.4891 (bins climb 3.15→4.97→6.24 at 4k–15.9k; gap −1.46 CE)**. Crossover just past the trained 2048; baseline wins within it (+0.0143 on these bytes). Mechanism: 19/144 heads learned windows >2048 (max 19,313 > 16k, r up to 11.3) — selective long-range screeners; no softmax dilution. |
 | Fused P2/P3 (3090, FP32 like-for-like) | forward 1.55e-7 / backward 5.43e-7; TF32 floor ~5e-3 |
 
 ## Next steps (in order)

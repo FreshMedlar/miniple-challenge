@@ -1402,3 +1402,17 @@ This does not change the Track-A verdict (equal-token quality at the frozen
 Caveats: single seed; training-distribution bytes; packed windows cross
 document boundaries; the 8192 length is 4× the trained window, not "long
 context" in the modern-LLM sense.
+
+**Extension to 16k (same day, student request):** rerun with
+`--lengths 1024 2048 4096 8192 16384 --out runs/length_extrapolation_16k.json`
+(~90 s GPU). The 1024–8192 means and bin profiles reproduce exactly
+(shared-position bin delta ≤ 0.004), so the 16k JSON supersedes the first
+one. Mean CE at 16384: **screening 3.0299 (flat)** vs **baseline 4.4891** —
+gap **−1.459 CE**, and the baseline's bin profile is unbounded in position:
+3.12 → 3.50 (6.1k) → 4.97 (8.2k) → 5.37 → 5.73 → 6.04 → **6.24** (15.9k),
+while screening stays in its content-wobble band 2.84–3.19 across all 32
+bins with predictions at shared positions identical to the 8k run
+(max delta 0.0037). Note the widest learned window (19,313) exceeds even
+16,384, so the long-range heads are still not saturated — flatness holds
+throughout their operating range. JSON mirrored locally and to the HF repo
+root (`length_extrapolation_16k.json`).
